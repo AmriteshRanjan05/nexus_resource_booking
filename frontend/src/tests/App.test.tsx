@@ -251,8 +251,10 @@ describe("Nexus frontend workflows", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/reservation cancelled successfully/i)).toBeInTheDocument();
+      expect(screen.getByText("cancelled")).toBeInTheDocument();
+      expect(screen.getByText("CANCELLED")).toBeInTheDocument();
+      expect(screen.getByText("Cancelled via UI")).toBeInTheDocument();
     });
-    expect(screen.getByText("CANCELLED")).toBeInTheDocument();
   });
 
   it("allows admins to create resources", async () => {
