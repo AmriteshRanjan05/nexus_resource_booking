@@ -145,7 +145,51 @@ export function BookingsPage() {
         />
       ) : (
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <div className="overflow-x-auto">
+          {/* Mobile card layout */}
+          <ul className="divide-y divide-slate-200 md:hidden">
+            {bookings.map((booking) => (
+              <li key={booking.id} className="space-y-3 p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <Link
+                      to={`/bookings/${booking.id}`}
+                      className="block font-medium text-slate-900 hover:text-indigo-600"
+                    >
+                      {booking.title}
+                    </Link>
+                    <Link
+                      to={`/resources/${booking.resourceId}`}
+                      className="mt-0.5 block text-xs text-slate-600 hover:text-indigo-600 hover:underline"
+                    >
+                      {booking.resourceName ?? booking.resourceId}
+                    </Link>
+                  </div>
+                  <Badge variant={statusBadgeVariant(booking.status)}>{booking.status}</Badge>
+                </div>
+                <p className="text-xs text-slate-500">
+                  {formatDateTimeRange(booking.startAt, booking.endAt)}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link to={`/bookings/${booking.id}`} className={buttonClasses("secondary", "sm")}>
+                    Details
+                  </Link>
+                  {booking.status !== "cancelled" ? (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      loading={cancellingId === booking.id}
+                      onClick={() => void handleCancel(booking.id)}
+                    >
+                      Cancel
+                    </Button>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          {/* Desktop table layout */}
+          <div className="hidden overflow-x-auto md:block">
             <table className="min-w-full divide-y divide-slate-200 text-sm">
               <thead className="bg-slate-50 text-left text-xs font-medium text-slate-500 uppercase">
                 <tr>

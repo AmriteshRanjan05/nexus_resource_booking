@@ -1,14 +1,44 @@
 # Nexus — Universal Resource Booking and Scheduling Platform
 
-Nexus is an industry-agnostic resource booking and scheduling platform built with **React**, **TypeScript**, **Tailwind CSS**, **Go (`net/http`, `database/sql`)**, and **MySQL 8.4 (InnoDB)** — engineered around deterministic concurrency control (`SELECT ... FOR UPDATE` row locking inside ACID transactions).
+Nexus is an industry-agnostic resource scheduling and reservation platform built with **Go (`net/http`, `database/sql`)**, **MySQL 8.4 (InnoDB)**, **React 19**, **TypeScript**, and **Tailwind CSS** — engineered around deterministic concurrency control (`SELECT ... FOR UPDATE` row locking inside ACID transactions) to prevent double-booking under parallel load.
 
-> **Current Build Status:** Phase 7 Complete (Go Backend, MySQL InnoDB Schema & Migrations, `SELECT ... FOR UPDATE` Concurrency Engine, Real-MySQL `-race` Tests, and Full React + TypeScript Frontend with UTC Availability Grid & `409 Conflict` UX). Phase 8 final browser QA and architecture polish next. See [docs/BUILD_STATUS.md](docs/BUILD_STATUS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+![Nexus Architecture](assets/architecture.svg)
 
-## Prerequisites
+## Why Nexus Matters
 
-- Go 1.27+ (tested locally on `go1.27.5 darwin/arm64`)
-- Node.js 22+ (tested locally on Node `v25.2.1`, npm `11.6.2`)
-- Docker Desktop (for MySQL 8.4)
+Shared resources — conference rooms, university lab equipment, studio gear, vehicles, sports courts, and consultation slots — fail under naive "check availability in app code, then insert" logic when concurrent requests collide. Nexus solves this inside MySQL InnoDB:
+
+1. Start an ACID transaction (`*sql.Tx`).
+2. Acquire an exclusive row lock on the parent resource: `SELECT ... FROM resources WHERE id = ? FOR UPDATE`.
+3. Validate `Idempotency-Key` (`UNIQUE (user_id, idempotency_key)` + SHA-256 request hash) so safe retries return `200 OK` and payload mismatches return `409 IDEMPOTENCY_CONFLICT`.
+4. Verify the resource is active and `[start_at, end_at)` fits configured IANA-timezone availability windows.
+5. Check half-open UTC interval overlap (`existing.start_at < requested.end_at AND existing.end_at > requested.start_at`) against non-cancelled bookings.
+6. Insert the reservation + audit log row and `COMMIT` (or roll back cleanly and return `409 Conflict`).
+
+Parent-row locking serializes competing writes *per resource* while keeping bookings across different resources parallel and eliminating InnoDB gap-lock deadlocks on empty date ranges.
+
+## Verified Engineering Metrics
+
+- **Parallel Concurrency Stress Test (`go test -count=1 -p 1 -race -v ./...` against live MySQL 8.4 `nexus_test`):**
+  - `20` simultaneous HTTP goroutines attempting overlapping `[14:00, 15:00)` reservations on the same resource -> **`1` winner (`201 Created`)**, **`19` rejected (`409 Conflict`)**, **`1` confirmed row persisted** in MySQL (`13.50s`).
+  - `10` simultaneous goroutines booking non-overlapping 30-minute intervals -> **`10/10` (`201 Created`)**.
+  - Mid-transaction failure simulation (`TestBookingRollbackOnMidTransactionFailure`) -> clean rollback with **`0` orphan rows** across `bookings` and `booking_audit_logs`.
+- **Frontend Verification (`vitest`, `eslint`, `tsc`, `vite build`):**
+  - `5/5` component integration tests passing, `0` lint/type errors, responsive mobile & desktop layouts verified in a live browser against the Go API and MySQL.
+
+## Screenshots
+
+### Scheduling Dashboard (Live MySQL Aggregates)
+![Nexus Dashboard](assets/dashboard.png)
+
+### Availability Calendar & `409 Conflict` UX
+![Nexus Availability Grid and 409 Conflict UX](assets/resource-booking.png)
+
+## Tech Stack
+
+- **Backend:** Go `1.27` (`net/http` ServeMux, `database/sql`, `go-sql-driver/mysql`, `log/slog`, `golang.org/x/crypto/bcrypt`), embedded SQL migrations (`embed.FS`), OpenAPI 3.1 YAML (`GET /api/docs.yaml`).
+- **Database:** MySQL `8.4` InnoDB (`parseTime=true&loc=UTC`, explicit indexes, FK & CHECK constraints).
+- **Frontend:** React `19`, TypeScript, Vite `8`, Tailwind CSS `v4`, React Router, Lucide icons, Vitest + React Testing Library.
 
 ## Local Setup
 
@@ -18,9 +48,9 @@ Nexus is an industry-agnostic resource booking and scheduling platform built wit
 docker compose up -d --wait
 ```
 
-This starts `nexus-mysql` on `localhost:3307` and initializes `nexus` and `nexus_test` databases.
+Starts `nexus-mysql` on `localhost:3307` and initializes both `nexus` and `nexus_test`.
 
-### 2. Run the Go Backend
+### 2. Configure, Seed & Run Go Backend
 
 ```bash
 cd backend
@@ -32,14 +62,12 @@ go run ./cmd/api
 - Health check: `GET http://localhost:8080/api/v1/health`
 - OpenAPI YAML: `GET http://localhost:8080/api/docs.yaml`
 
-Seeded local development accounts (password: `ChangeMe-123!`):
+Seeded local accounts (password: `ChangeMe-123!`):
 - `admin@nexus.dev` (`admin` role)
 - `member@nexus.dev` (`member` role)
 - `alex@nexus.dev` (`member` role)
 
-### 3. Run the Frontend
-
-Open a second terminal:
+### 3. Run the React Frontend
 
 ```bash
 cd frontend
@@ -48,16 +76,16 @@ npm install
 npm run dev
 ```
 
-Frontend runs on `http://localhost:5174`.
+Open `http://localhost:5174`.
 
 ## Verification Commands
 
-### Backend
+### Backend (Go + Real MySQL `-race` Tests)
 ```bash
 cd backend
 go vet ./...
 go build ./...
-go test -p 1 -race -v ./...
+go test -count=1 -p 1 -race -v ./...
 ```
 
 ### Frontend
@@ -74,11 +102,11 @@ npm run build
 
 - [Project Brief](docs/PROJECT_BRIEF.md)
 - [Architecture & Concurrency Design](docs/ARCHITECTURE.md)
-- [Architectural Decisions](docs/DECISIONS.md)
+- [Architectural Decisions (ADRs)](docs/DECISIONS.md)
 - [Database Schema](docs/DATABASE_SCHEMA.md)
 - [API Specification](docs/API_SPECIFICATION.md)
-- [Test Plan](docs/TEST_PLAN.md)
+- [Test Plan & Execution Log](docs/TEST_PLAN.md)
 - [Build Status](docs/BUILD_STATUS.md)
-- [Learning Notes](docs/LEARNING_NOTES.md)
+- [Learning Notes & Interview Guide](docs/LEARNING_NOTES.md)
 - [Resume Evidence](docs/RESUME_EVIDENCE.md)
 - [Deployment Guide](docs/DEPLOYMENT.md)

@@ -37,8 +37,8 @@ export function Alert({ variant = "info", title, children, action, className = "
         <div className="min-w-0 flex-1">
           {title ? <p className="font-semibold">{title}</p> : null}
           <div className={title ? "mt-1" : ""}>{children}</div>
+          {action ? <div className="mt-2.5">{action}</div> : null}
         </div>
-        {action ? <div className="shrink-0">{action}</div> : null}
       </div>
     </div>
   );

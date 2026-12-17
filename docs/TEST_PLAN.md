@@ -38,3 +38,9 @@
     - `BookingDetailPage` renders UTC/local window, audit trail, and `POST /bookings/:id/cancel` update.
     - `AdminResourcesPage` supports resource creation for admins and blocks `member` role access.
   - `npm run lint`, `npm run format:check`, `npm run typecheck`, and `npm run build` (`169ms`) all passed with 0 errors.
+- **Phase 8 (2026-12-17):**
+  - **Uncached Real-MySQL Concurrency (`go test -count=1 -p 1 -race -v ./...`):**
+    - `internal/app`: `PASS` (`17.207s`) — `TestAuthResourcesBookingsAndIdempotency` (`2.55s`), `TestConcurrentOverlappingBookingsRealMySQL` (`13.50s`, `20` goroutines: `201 Created=1, 409 Conflict=19`).
+    - `internal/bookings`: `PASS` (`1.186s`) — `TestIntervalsOverlap` (`8/8`), `TestFitsAvailabilityWindows`, `TestBookingRollbackOnMidTransactionFailure` (`0.03s`).
+  - **Live Browser QA (`http://localhost:5174` against Go `:8080` + MySQL `:3307`):**
+    - Verified Login, Dashboard metrics, Resources list, UTC Hourly Slots, Booking confirmation, live `409 Time Slot Conflict` rejection + `Refresh Slots`, Bookings list, Booking detail audit trail + cancellation, Admin Resources, and `390x844` responsive mobile drawer/cards (after fixing `/bookings` mobile table overflow with `md:hidden` stacked cards). Zero console/asset errors.

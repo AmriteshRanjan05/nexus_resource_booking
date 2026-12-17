@@ -1,12 +1,12 @@
 # Build Status — Nexus
 
 ## Current Phase
-- **Current Phase:** Phase 7 — Nexus Frontend *(Complete)*
-- **Exact Next Task:** Begin **Phase 8 — Nexus Final Validation** (end-to-end tests against live Go API + MySQL, live browser inspection, real screenshots, README/concurrency diagram polish, security review, and verified GitHub push).
+- **Current Phase:** Phase 8 — Nexus Final Validation *(Complete)*
+- **Exact Next Task:** Begin **Phase 9 — Deployment and Portfolio Readiness** (across both FlowForge and Nexus: production config, Dockerfiles, AWS architecture review, CI/CD, Kubernetes necessity assessment).
 
 ## Git Status
 - **Current Branch:** `main` (tracking `origin/main` at `https://github.com/AmriteshRanjan05/nexus_resource_booking.git`)
-- **Last Successful Commit Before Phase 7 Commit:** `37792f6` (`feat: implement Nexus Go backend, locking, and concurrency tests`).
+- **Last Successful Commit Before Phase 8 Commit:** `ad07b42` (`feat: implement Nexus React frontend and conflict-handling UX`).
 
 ## Completed Tasks
 - [x] Phase 0 & 5: Go `1.27.5` + Docker MySQL 8.4 (`3307`) + React/Vite/Tailwind + CI foundation.
@@ -16,9 +16,11 @@
 - [x] Phase 6: Implemented transactional `SELECT ... FOR UPDATE` booking creation, half-open UTC overlap validation, `Idempotency-Key` replay/conflict handling, consistent-order cancellation, audit logs, and dashboard summary (`internal/bookings`).
 - [x] Phase 6: Added OpenAPI 3.1 endpoint (`GET /api/docs.yaml`) and verified full `go test -p 1 -race -v ./...` against real MySQL 8.4 (`20` concurrent overlapping goroutines -> `1` winner, `19` `409 Conflict`).
 - [x] Phase 7: Implemented full React 19 + TypeScript + Tailwind v4 frontend wired to Go `/api/v1` API (`LoginPage`, `RegisterPage`, `DashboardPage`, `ResourcesPage`, `ResourceDetailPage` with UTC hourly availability grid + `Idempotency-Key` + `409 BOOKING_CONFLICT` UX, `BookingsPage`, `BookingDetailPage` with audit timeline & cancellation, `AdminResourcesPage` with create/edit/toggle + RBAC guard) and verified Vitest + ESLint + TypeScript + Vite build.
+- [x] Phase 8: Completed Nexus final validation — uncached `go test -count=1 -p 1 -race -v ./...` against live MySQL 8.4 (`20` goroutines: `1` `201 Created`, `19` `409 Conflict`), live browser E2E verification across desktop (`1280x800`) and mobile (`390x844`), fixed mobile table overflow on `/bookings` (`md:hidden` responsive cards) and `Alert` button stacking, created `assets/architecture.svg` + real screenshots (`assets/dashboard.png`, `assets/resource-booking.png`), security review, and finalized docs/README.
 
 ## Incomplete Tasks
-- [ ] Phase 8: Final validation, live browser inspection against Go backend + MySQL, real screenshots, architecture diagram, README/concurrency polish, GitHub push.
+- [ ] Phase 9: Cross-project deployment & AWS readiness documentation.
+- [ ] Phase 10: Final engineering and resume review across both repositories.
 
 ## Known Bugs / Blockers
 - None in Go backend (`go vet`, `go build`, `go test -p 1 -race -v ./...` all pass).
