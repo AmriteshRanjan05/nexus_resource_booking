@@ -30,6 +30,7 @@ Strict honesty policy: Only move items to **Implemented**, **Tested**, or **Veri
 - Full Go `-race` test run (Phase 13A): `internal/app` (`25.350s`), `internal/bookings` (`1.484s`), `internal/config` (`1.495s`), `internal/database` (`2.483s`), and `internal/httpapi` (`1.368s`) passed with `0` race warnings.
 - Frontend verification: `eslint .`, `prettier --check`, `tsc --noEmit`, `vitest run --coverage` (`5/5` passed in `1.66s`, `57.79%` Statements / `58.51%` Lines), and `vite build` (`189ms`, plus `VITE_API_BASE_URL=/api/v1` check) passed with `0` errors.
 - Playwright + Axe E2E: `1/1` Chromium suite passed (`7.1s`) end-to-end against real MySQL 8.4; Docker backend (`35.5MB`) and frontend (`76.4MB`) images built cleanly.
+- GitHub Actions CI (`main` merge `8f912c9`, run [`50157619583`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50157619583)): `backend` (`1m15s` with `-race` + coverage), `frontend` (`27s`), `e2e` (`1m27s`, Playwright + Axe), and `docker` (`48s`, RDS CA + relative API build) all **`success`**.
 
 ## 5. Safe Resume Claims (Verified in Nexus)
 - Built a concurrency-safe Resource Booking & Scheduling platform in **Go (`net/http`, `database/sql`)**, **MySQL 8.4 (InnoDB)**, and **React/TypeScript**, using `SELECT ... FOR UPDATE` parent-row locking and half-open UTC interval overlap checks (`start_at < req.end AND end_at > req.start`).

@@ -1,12 +1,12 @@
 # Build Status — Nexus
 
 ## Current Phase
-- **Current Phase:** Phase 13A — Cloud Deployment Readiness Fixes *(Complete on `feat/phase-13a-cloud-readiness`)*
-- **Exact Next Task:** Review Phase 13A PR checks and await explicit approval before Phase 13B AWS infrastructure provisioning (zero AWS resources provisioned yet).
+- **Current Phase:** Phase 13A — Cloud Deployment Readiness Fixes *(Merged into `main`)*
+- **Exact Next Task:** Await explicit user instruction for Phase 13B AWS infrastructure provisioning (zero AWS resources provisioned yet).
 
 ## Git Status
-- **Current Branch:** `feat/phase-13a-cloud-readiness` (branched from `main` `a256816`).
-- **Last Successful Commit Before Phase 13A:** `a256816` (`test: add Playwright E2E, Axe accessibility checks, Go/V8 coverage, and lifecycle rollback tests`).
+- **Current Branch:** `main` (tracking `origin/main` at `https://github.com/AmriteshRanjan05/nexus_resource_booking.git`)
+- **Last Successful Merge Commit:** `8f912c9` (`Merge pull request #1 from AmriteshRanjan05/feat/phase-13a-cloud-readiness`, PR #1 head `c0f2928`).
 
 ## Completed Tasks
 - [x] Phase 0 & 5: Go `1.27.5` + Docker MySQL 8.4 (`3307`) + React/Vite/Tailwind + CI foundation.
@@ -39,7 +39,7 @@
 - Frontend checks (`npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run test:coverage`, `npm run build`): `5/5` passed (`1.66s`, `57.79%` Stmts / `58.51%` Lines); `VITE_API_BASE_URL=/api/v1 npm run build` verified relative `/api/v1` output and zero embedded secrets.
 - Playwright E2E + Axe (`npm run test:e2e`, real Go API `:8080` + Vite preview `:5174` + Docker MySQL `:3307`): `1/1` suite passed (`7.1s`).
 - Docker builds: `nexus-backend:phase13a` (`35.5MB`, verified `/etc/ssl/certs/rds-global-bundle.pem` `114` certs) and `nexus-frontend:phase13a` (`76.4MB` with `VITE_API_BASE_URL=/api/v1`) built cleanly.
-- Remote GitHub Actions CI ([`50150064529`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50150064529)): Phase 12 green on `main` (`a256816`); Phase 13A PR CI run triggered upon push.
+- Remote GitHub Actions CI ([`50157619583`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50157619583) on `main` merge `8f912c9`): **`success`** across `e2e` (`1m27s`, `1 passed`), `backend` (`1m15s`, `-race` + coverage + RDS TLS/lock/proxy tests), `frontend` (`27s`), and `docker` (`48s`); pre-merge PR #1 CI ([`50156182171`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50156182171)) also **`success`**.
 
 ## Latest Architecture Decisions
 - `internal/app/router.go` houses top-level route wiring (avoiding `httpapi <-> auth` import cycle), `-p 1` runs test packages sequentially against shared `nexus_test`, and both `Create` and `Cancel` lock `resources` before `bookings` to prevent deadlocks.
