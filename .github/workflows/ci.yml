@@ -62,3 +62,12 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Nexus backend image
+        run: docker build -t nexus-backend:ci ./backend
+      - name: Build Nexus frontend image
+        run: docker build -t nexus-frontend:ci ./frontend

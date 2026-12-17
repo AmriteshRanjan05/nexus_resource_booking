@@ -1,12 +1,12 @@
 # Build Status — Nexus
 
 ## Current Phase
-- **Current Phase:** Phase 8 — Nexus Final Validation *(Complete)*
-- **Exact Next Task:** Begin **Phase 9 — Deployment and Portfolio Readiness** (across both FlowForge and Nexus: production config, Dockerfiles, AWS architecture review, CI/CD, Kubernetes necessity assessment).
+- **Current Phase:** Phase 9 — Deployment and Portfolio Readiness *(Complete)*
+- **Exact Next Task:** Proceed to **Phase 10 — Final Engineering and Resume Review** across both FlowForge and Nexus.
 
 ## Git Status
 - **Current Branch:** `main` (tracking `origin/main` at `https://github.com/AmriteshRanjan05/nexus_resource_booking.git`)
-- **Last Successful Commit Before Phase 8 Commit:** `ad07b42` (`feat: implement Nexus React frontend and conflict-handling UX`).
+- **Last Successful Commit Before Phase 9 Commit:** `183ddee` (`docs: complete Nexus Phase 8 validation, responsive fixes, diagram, and screenshots`).
 
 ## Completed Tasks
 - [x] Phase 0 & 5: Go `1.27.5` + Docker MySQL 8.4 (`3307`) + React/Vite/Tailwind + CI foundation.
@@ -17,9 +17,9 @@
 - [x] Phase 6: Added OpenAPI 3.1 endpoint (`GET /api/docs.yaml`) and verified full `go test -p 1 -race -v ./...` against real MySQL 8.4 (`20` concurrent overlapping goroutines -> `1` winner, `19` `409 Conflict`).
 - [x] Phase 7: Implemented full React 19 + TypeScript + Tailwind v4 frontend wired to Go `/api/v1` API (`LoginPage`, `RegisterPage`, `DashboardPage`, `ResourcesPage`, `ResourceDetailPage` with UTC hourly availability grid + `Idempotency-Key` + `409 BOOKING_CONFLICT` UX, `BookingsPage`, `BookingDetailPage` with audit timeline & cancellation, `AdminResourcesPage` with create/edit/toggle + RBAC guard) and verified Vitest + ESLint + TypeScript + Vite build.
 - [x] Phase 8: Completed Nexus final validation — uncached `go test -count=1 -p 1 -race -v ./...` against live MySQL 8.4 (`20` goroutines: `1` `201 Created`, `19` `409 Conflict`), live browser E2E verification across desktop (`1280x800`) and mobile (`390x844`), fixed mobile table overflow on `/bookings` (`md:hidden` responsive cards) and `Alert` button stacking, created `assets/architecture.svg` + real screenshots (`assets/dashboard.png`, `assets/resource-booking.png`), security review, and finalized docs/README.
+- [x] Phase 9: Added multi-stage `backend/Dockerfile` (`golang:1.27-alpine` -> `alpine:3.21` + `tzdata`), `frontend/Dockerfile` (`nginx:1.27-alpine`), `frontend/nginx.conf`, and `.dockerignore` files; verified `docker build` for both images; updated CI with `docker` build verification job; wrote comprehensive AWS reference architecture, Kubernetes vs. ECS Fargate evaluation, and `docs/DEMO_SCRIPT.md`.
 
 ## Incomplete Tasks
-- [ ] Phase 9: Cross-project deployment & AWS readiness documentation.
 - [ ] Phase 10: Final engineering and resume review across both repositories.
 
 ## Known Bugs / Blockers
