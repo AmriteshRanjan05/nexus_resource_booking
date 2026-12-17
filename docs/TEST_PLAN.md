@@ -31,3 +31,10 @@
     - `internal/bookings`: `PASS` (`1.393s`)
       - `TestIntervalsOverlap` (`8/8` boundary subtests), `TestFitsAvailabilityWindows` (UTC & `America/New_York`), `TestBookingRollbackOnMidTransactionFailure` (`0` rows left in `bookings` and `booking_audit_logs` after mid-tx fault).
   - `go vet ./...` and `go build ./...` passed; consecutive `go run ./cmd/seed` runs succeeded idempotently.
+- **Phase 7 (2026-12-17):**
+  - Frontend (`npm test` in `frontend/`): `5/5` passed (`src/tests/App.test.tsx`, `1.09s`) with mocked `fetch`:
+    - Unauthenticated `/dashboard` redirect -> demo quick-fill login -> live dashboard summary render.
+    - `ResourceDetailPage` booking POST sends `Idempotency-Key`, surfaces `409 BOOKING_CONFLICT` ("Time Slot Conflict (409)"), and triggers `Refresh Slots` availability reload.
+    - `BookingDetailPage` renders UTC/local window, audit trail, and `POST /bookings/:id/cancel` update.
+    - `AdminResourcesPage` supports resource creation for admins and blocks `member` role access.
+  - `npm run lint`, `npm run format:check`, `npm run typecheck`, and `npm run build` (`169ms`) all passed with 0 errors.

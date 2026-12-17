@@ -2,7 +2,7 @@
 
 Nexus is an industry-agnostic resource booking and scheduling platform built with **React**, **TypeScript**, **Tailwind CSS**, **Go (`net/http`, `database/sql`)**, and **MySQL 8.4 (InnoDB)** — engineered around deterministic concurrency control (`SELECT ... FOR UPDATE` row locking inside ACID transactions).
 
-> **Current Build Status:** Phase 6 Complete (Go Backend, MySQL InnoDB Schema & Migrations, Demo Seed, `SELECT ... FOR UPDATE` Concurrency Engine, OpenAPI YAML, and Real-MySQL `-race` Integration Tests). Full React frontend screens are scheduled for Phase 7. See [docs/BUILD_STATUS.md](docs/BUILD_STATUS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> **Current Build Status:** Phase 7 Complete (Go Backend, MySQL InnoDB Schema & Migrations, `SELECT ... FOR UPDATE` Concurrency Engine, Real-MySQL `-race` Tests, and Full React + TypeScript Frontend with UTC Availability Grid & `409 Conflict` UX). Phase 8 final browser QA and architecture polish next. See [docs/BUILD_STATUS.md](docs/BUILD_STATUS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Prerequisites
 
