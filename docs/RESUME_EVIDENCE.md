@@ -25,7 +25,8 @@ Strict honesty policy: Only move items to **Implemented**, **Tested**, or **Veri
 - Uncached real-MySQL parallel concurrency test (`go test -count=1 -p 1 -race -v ./...` — `20` simultaneous goroutines requesting overlapping `[14:00, 15:00)` on the same resource): **`201 Created = 1`**, **`409 Conflict = 19`**, confirmed MySQL row count = `1` (`13.50s`, `-race` enabled).
 - Non-overlapping parallel batch (`10` simultaneous goroutines requesting disjoint 30-minute slots): `10/10` succeeded (`201 Created`).
 - Full Go `-race` test suite (uncached Phase 8 run): `internal/app` (`17.207s`) and `internal/bookings` (`1.186s`) passed with `0` race detector warnings.
-- Frontend verification: `eslint .`, `prettier --check`, `tsc --noEmit`, `vitest run` (`5/5` passed), and `vite build` all passed with `0` errors.
+- Frontend verification: `eslint .`, `prettier --check`, `tsc --noEmit`, `vitest run` (`5/5` passed in `1.18s`), and `vite build` (`164ms`) all passed with `0` errors.
+- Remote GitHub Actions CI ([`50088571576`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50088571576)): `frontend` (`21s`), `docker` (`37s`), and `backend` (`40s` with real MySQL 8.4 & `-race`) all passed on `main`.
 
 ## 5. Safe Resume Claims (Verified in Nexus)
 - Built a concurrency-safe Resource Booking & Scheduling platform in **Go (`net/http`, `database/sql`)**, **MySQL 8.4 (InnoDB)**, and **React/TypeScript**, using `SELECT ... FOR UPDATE` parent-row locking and half-open UTC interval overlap checks (`start_at < req.end AND end_at > req.start`).
