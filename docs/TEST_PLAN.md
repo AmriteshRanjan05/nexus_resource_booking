@@ -1,0 +1,26 @@
+# Test Plan — Nexus
+
+## 1. Test Environments
+- **Go Unit Tests:** Interval overlap helper, availability-window validation, timezone normalization, error mapping (`go test ./...`).
+- **Go Real-MySQL Integration & Concurrency Tests:** Executed against real MySQL (`nexus_test`) with `go test -race ./...`.
+- **Frontend Tests:** Vitest + React Testing Library verifying booking form, slot picker, and `409 Conflict` error presentation.
+
+## 2. Required Test Scenarios
+1. **Auth & RBAC:** Member blocked from `POST /resources` / `PATCH /resources/{id}` (`403`); Member blocked from reading/cancelling another user's booking (`403`).
+2. **Validation:** `start_at >= end_at` rejected (`400`/`422`), deactivated resource rejected, outside availability window rejected.
+3. **Interval Boundaries:**
+   - Adjacent bookings `[10:00, 11:00)` and `[11:00, 12:00)` BOTH succeed.
+   - Exact duplicate, partial overlap, and enclosed intervals rejected (`409`).
+   - Cancelled booking interval CAN be booked again by a subsequent request.
+4. **Idempotency:** Retrying `POST /bookings` with same `Idempotency-Key` and payload returns original booking without duplicate row or `409`. Different payload with same key fails cleanly.
+5. **CRITICAL CONCURRENCY TEST (Real MySQL + Goroutines):**
+   - Launch `N = 20` concurrent goroutines gated behind a `sync.WaitGroup`/channel barrier attempting `POST /bookings` for overlapping intervals on the same resource.
+   - Assert exact count: **1** request returns `201 Created`, **19** return `409 Conflict`, and MySQL contains **1** active row for that slot.
+   - Launch concurrent requests across **different** resources and non-overlapping slots to verify parallelism works without false blocking.
+6. **Database Failure & Rollback:** Simulated/forced DB error mid-transaction rolls back cleanly with zero partial booking or orphan audit row.
+
+## 3. Execution Log
+- **Phase 5 (2026-12-17):**
+  - Backend (`go test -race -v ./...` against Docker `mysql:8.4` `nexus_test` on port `3307`): `TestHealthAndNotFoundWithRealMySQL` passed (`2/2` subtests in `1.209s`), verifying embedded SQL migration execution (`0001_bootstrap.up.sql`), `GET /api/v1/health` (`database: "up"`), and structured `404` JSON.
+  - Go `go vet ./...` and `go build ./...` passed; live `go run ./cmd/api` served `GET /api/v1/health` `200 OK` in `1ms`.
+  - Frontend (`vitest run`): `1` file (`src/tests/App.test.tsx`), `2/2` tests passed in `953ms`; `eslint`, `prettier --check`, `tsc --noEmit`, and `vite build` (`161ms`) all passed (`0` audit vulnerabilities).

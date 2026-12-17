@@ -1,0 +1,34 @@
+# Architectural Decisions — Nexus
+
+## ADR-001: Go Standard Library `net/http` + `database/sql` (No Heavy Framework / ORM)
+- **Context:** Nexus highlights Go fundamentals, explicit SQL transactions, and `SELECT ... FOR UPDATE` locking.
+- **Decision:** Use Go `1.22+` `net/http` `ServeMux` with method/path routing and `database/sql` + `go-sql-driver/mysql`.
+- **Trade-offs:** Zero magic, explicit SQL and transaction boundaries, small binary, easy interview walkthrough; requires writing small JSON encode/decode and middleware helpers directly.
+
+## ADR-002: Parent-Row `SELECT ... FOR UPDATE` on `resources`
+- **Context:** Concurrent `POST /api/v1/bookings` requests on the same resource can both see "no overlapping booking" and both insert unless serialized.
+- **Decision:** Lock the target `resources` row with `SELECT ... FROM resources WHERE id = ? FOR UPDATE` inside `BEGIN ... COMMIT` before checking availability, idempotency, and overlap.
+- **Trade-offs:** Prevents InnoDB gap-lock deadlocks on empty ranges and scales across multiple Go API instances (unlike in-memory Go mutexes); serializes writes per `resource_id`, which is ideal because bookings for different resources remain parallel.
+
+## ADR-003: Half-Open UTC Intervals `[start_at, end_at)`
+- **Context:** Timezone mismatches and inclusive boundary ambiguity (`11:00` end vs `11:00` start) cause subtle scheduling bugs.
+- **Decision:** Require RFC3339 timestamps at API boundary, normalize to UTC `DATETIME(3)` in MySQL (`parseTime=true&loc=UTC`), and evaluate overlap as `existing.start_at < requested.end_at AND existing.end_at > requested.start_at`.
+- **Trade-offs:** Clean adjacent slots (`10:00–11:00`, `11:00–12:00`); frontend handles local timezone display formatting.
+
+## ADR-004: Idempotency Key on Booking Creation
+- **Context:** Network retries or double-clicks can resend the same `POST /api/v1/bookings` request.
+- **Decision:** Support `Idempotency-Key` header scoped per `(user_id, idempotency_key)` checked inside the booking transaction.
+- **Trade-offs:** Prevents duplicate bookings and false self-conflicts on retry; requires validating payload hash matches the original request.
+
+## ADR-005: GitHub Repository Naming Alignment
+- **Context:** Master prompt proposed `nexus-resource-booking`, while GitHub (`AmriteshRanjan05`) already had `nexus_resource_booking`. User confirmed continuing with existing repositories.
+- **Decision:** Keep local directory as `nexus-resource-booking/` and push to `https://github.com/AmriteshRanjan05/nexus_resource_booking.git`.
+
+## ADR-006: Isolated Docker MySQL Port (`3307`) for Local Development
+- **Context:** FlowForge's Docker MySQL runs on `localhost:3306`.
+- **Decision:** Map Nexus's Docker `mysql:8.4` container (`nexus-mysql`) to `localhost:3307` so both platforms can run simultaneously without port conflicts.
+
+## ADR-007: Embedded Versioned SQL Migration Runner (`embed.FS`)
+- **Context:** Need reproducible SQL migrations without adding heavy CLI runtime dependencies.
+- **Decision:** Embed `backend/migrations/*.up.sql` via Go's `embed.FS` and track applied migrations in `schema_migrations` inside `internal/database/mysql.go` (using `multiStatements=true` in DSN).
+- **Trade-offs:** Zero external migration binary required at startup or in Docker/CI; forward-only `.up.sql` execution in MVP keeps startup deterministic.

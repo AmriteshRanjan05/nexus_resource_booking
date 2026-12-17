@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build & Go binaries
+dist/
+build/
+bin/
+backend/nexus-api
+backend/*.exe
+*.test
+*.out
+
+# Environment files (never commit secrets)
+.env
+.env.*
+!.env.example
+
+# Logs & OS files
+*.log
+.DS_Store
+
+# Coverage & temp
+coverage/
+tmp/
