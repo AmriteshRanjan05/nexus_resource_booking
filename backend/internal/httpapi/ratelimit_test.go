@@ -158,4 +158,35 @@ func TestClientIPTrustProxyBehavior(t *testing.T) {
 	}); got != "130.176.1.5" {
 		t.Fatalf("malformed XFF expected safe stop at 130.176.1.5, got %q", got)
 	}
+
+	// 6. RFC 7239 Forwarded header fallback (AWS HTTP API omits X-Forwarded-For) with IPv4:port & quoted IPv6
+	fwdReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	fwdReq.RemoteAddr = "10.0.1.25:443"
+	fwdReq.Header.Set("Forwarded", `for=1.2.3.4, for=_hidden, for="198.51.100.77:54321";proto=https, for=130.176.1.5;host=example.vercel.app`)
+	if got := ClientIPWithProxyConfig(fwdReq, ProxyTrustConfig{
+		Enabled:      true,
+		TrustedHops:  2,
+		TrustedCIDRs: vpcCIDRs,
+	}); got != "198.51.100.77" {
+		t.Fatalf("Forwarded fallback expected 198.51.100.77 (stopping before _hidden), got %q", got)
+	}
+
+	fwdV6Req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	fwdV6Req.RemoteAddr = "10.0.1.25:443"
+	fwdV6Req.Header.Set("Forwarded", `for="[2001:db8::42]:443", for=130.176.1.5`)
+	if got := ClientIPWithProxyConfig(fwdV6Req, ProxyTrustConfig{
+		Enabled:      true,
+		TrustedHops:  2,
+		TrustedCIDRs: vpcCIDRs,
+	}); got != "2001:db8::42" {
+		t.Fatalf("Forwarded IPv6 expected 2001:db8::42, got %q", got)
+	}
+
+	// 7. Disabled proxy trust ignores Forwarded header too
+	fwdDisabled := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	fwdDisabled.RemoteAddr = "192.0.2.88:5555"
+	fwdDisabled.Header.Set("Forwarded", `for=198.51.100.77`)
+	if got := ClientIP(fwdDisabled, false); got != "192.0.2.88" {
+		t.Fatalf("disabled trust must ignore Forwarded, got %q", got)
+	}
 }

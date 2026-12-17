@@ -216,15 +216,16 @@ func ipInPrefixes(addr netip.Addr, prefixes []netip.Prefix) bool {
 }
 
 // ClientIPWithProxyConfig resolves the first untrusted client IP by walking X-Forwarded-For
+// (or RFC 7239 Forwarded when X-Forwarded-For is omitted, such as AWS API Gateway HTTP API)
 // right-to-left along the configured trusted proxy chain.
 //
 // Security properties:
-//   - When proxy trust is disabled, X-Forwarded-For is completely ignored and RemoteAddr is returned.
-//   - When TrustedCIDRs is set and RemoteAddr is not inside TrustedCIDRs, X-Forwarded-For is ignored.
-//   - Neither the leftmost nor rightmost X-Forwarded-For entry is blindly trusted: trailing entries
+//   - When proxy trust is disabled, X-Forwarded-For and Forwarded are ignored and RemoteAddr is returned.
+//   - When TrustedCIDRs is set and RemoteAddr is not inside TrustedCIDRs, forwarded headers are ignored.
+//   - Neither the leftmost nor rightmost forwarded entry is blindly trusted: trailing entries
 //     belonging to TrustedCIDRs and up to (TrustedHops - 1) additional forwarded hops are peeled from
-//     right-to-left (since RemoteAddr counts as proxy hop #1). Malformed XFF entries halt traversal
-//     immediately to prevent attacker-controlled left-hand entries from overriding rate-limit keys.
+//     right-to-left (since RemoteAddr counts as proxy hop #1). Malformed or obfuscated entries halt
+//     traversal immediately to prevent attacker-controlled left-hand entries from overriding rate-limit keys.
 func ClientIPWithProxyConfig(r *http.Request, cfg ProxyTrustConfig) string {
 	remoteAddr, fallback := parseRemoteHostIP(r.RemoteAddr)
 	if !cfg.Enabled || (cfg.TrustedHops <= 0 && len(cfg.TrustedCIDRs) == 0) {
@@ -234,12 +235,25 @@ func ClientIPWithProxyConfig(r *http.Request, cfg ProxyTrustConfig) string {
 		return fallback
 	}
 
-	xffHeader := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
-	if xffHeader == "" {
-		return fallback
+	if xffHeader := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xffHeader != "" {
+		rawParts := strings.Split(xffHeader, ",")
+		return peelProxyChainRightToLeft(rawParts, fallback, cfg, parseProxyEntryIP)
 	}
 
-	parts := strings.Split(xffHeader, ",")
+	if forwardedHeader := strings.TrimSpace(r.Header.Get("Forwarded")); forwardedHeader != "" {
+		rawElements := strings.Split(forwardedHeader, ",")
+		return peelProxyChainRightToLeft(rawElements, fallback, cfg, parseForwardedElementIP)
+	}
+
+	return fallback
+}
+
+func peelProxyChainRightToLeft(
+	parts []string,
+	fallback string,
+	cfg ProxyTrustConfig,
+	parseEntry func(string) (netip.Addr, bool),
+) string {
 	xffHopsToSkip := cfg.TrustedHops - 1
 	if xffHopsToSkip < 0 {
 		xffHopsToSkip = 0
@@ -247,13 +261,9 @@ func ClientIPWithProxyConfig(r *http.Request, cfg ProxyTrustConfig) string {
 
 	candidate := fallback
 	for i := len(parts) - 1; i >= 0; i-- {
-		entry := strings.TrimSpace(parts[i])
-		if entry == "" {
-			return candidate
-		}
-		addr, err := netip.ParseAddr(entry)
-		if err != nil {
-			// Stop walking left on malformed XFF entries so attacker-supplied left values are ignored.
+		addr, ok := parseEntry(parts[i])
+		if !ok {
+			// Stop walking left on malformed/obfuscated entries so attacker-supplied left values are ignored.
 			return candidate
 		}
 		unmapped := addr.Unmap()
@@ -270,6 +280,53 @@ func ClientIPWithProxyConfig(r *http.Request, cfg ProxyTrustConfig) string {
 	}
 
 	return candidate
+}
+
+func parseProxyEntryIP(raw string) (netip.Addr, bool) {
+	entry := strings.TrimSpace(raw)
+	if entry == "" {
+		return netip.Addr{}, false
+	}
+	addr, err := netip.ParseAddr(entry)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return addr, true
+}
+
+func parseForwardedElementIP(element string) (netip.Addr, bool) {
+	for _, param := range strings.Split(element, ";") {
+		idx := strings.IndexByte(param, '=')
+		if idx == -1 {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(param[:idx]))
+		if key != "for" {
+			continue
+		}
+		val := strings.TrimSpace(param[idx+1:])
+		if len(val) >= 2 && val[0] == '"' && val[len(val)-1] == '"' {
+			val = strings.TrimSpace(val[1 : len(val)-1])
+		}
+		if val == "" {
+			return netip.Addr{}, false
+		}
+		if val[0] == '[' {
+			closeIdx := strings.IndexByte(val, ']')
+			if closeIdx == -1 {
+				return netip.Addr{}, false
+			}
+			val = val[1:closeIdx]
+		} else if ap, err := netip.ParseAddrPort(val); err == nil {
+			return ap.Addr(), true
+		}
+		addr, err := netip.ParseAddr(val)
+		if err != nil {
+			return netip.Addr{}, false
+		}
+		return addr, true
+	}
+	return netip.Addr{}, false
 }
 
 // ClientIP preserves simple boolean helper usage with a single trusted proxy hop.

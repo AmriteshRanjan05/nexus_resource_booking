@@ -35,8 +35,8 @@ func DefaultAuthRateLimitConfig(store httpapi.RateLimiterStore, trustProxy bool)
 			TrustedHops: hops,
 		},
 		Window:          15 * time.Minute,
-		RegisterIPMax:   30,
-		LoginIPMax:      60,
+		RegisterIPMax:   25,
+		LoginIPMax:      40,
 		LoginAccountMax: 10,
 	}
 }
