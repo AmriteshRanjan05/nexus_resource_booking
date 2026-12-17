@@ -4,13 +4,47 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
+
+// ProxyTrustConfig governs trusted reverse-proxy client IP extraction.
+// TrustedHops is the total number of trusted proxy hops along the request path:
+// - 0 / Enabled=false: trust nothing; return remote socket peer IP.
+// - 1: single reverse proxy (ALB -> ECS), where RemoteAddr is ALB and XFF rightmost is client.
+// - 2: two reverse proxies (CloudFront -> ALB -> ECS), where RemoteAddr is ALB and XFF rightmost is CloudFront.
+// TrustedCIDRs restricts which proxy IPs are permitted to supply forwarded hops; when non-empty,
+// RemoteAddr must belong to TrustedCIDRs or X-Forwarded-For is ignored completely.
+type ProxyTrustConfig struct {
+	Enabled      bool
+	TrustedHops  int
+	TrustedCIDRs []netip.Prefix
+}
+
+func ParseTrustedProxyCIDRs(raw string) ([]netip.Prefix, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var prefixes []netip.Prefix
+	for _, part := range strings.Split(raw, ",") {
+		trimmed := strings.TrimSpace(part)
+		if trimmed == "" {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(trimmed)
+		if err != nil {
+			return nil, fmt.Errorf("invalid TRUSTED_PROXY_CIDRS entry %q: %w", trimmed, err)
+		}
+		prefixes = append(prefixes, prefix)
+	}
+	return prefixes, nil
+}
 
 // RateLimitResult captures the allowance decision and retry hint for a key.
 type RateLimitResult struct {
@@ -148,26 +182,102 @@ func (m *MemoryRateLimiter) BucketCount() int {
 	return len(m.buckets)
 }
 
-// ClientIP resolves the caller's IP address safely. Unless trustProxy is true,
-// X-Forwarded-For is ignored so untrusted clients cannot spoof their IP.
-func ClientIP(r *http.Request, trustProxy bool) string {
-	if trustProxy {
-		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-			parts := strings.Split(xff, ",")
-			if ip := net.ParseIP(strings.TrimSpace(parts[0])); ip != nil {
-				return ip.String()
-			}
+func parseRemoteHostIP(remoteAddr string) (netip.Addr, string) {
+	raw := strings.TrimSpace(remoteAddr)
+	if raw == "" {
+		return netip.Addr{}, "unknown"
+	}
+	host, _, err := net.SplitHostPort(raw)
+	if err != nil {
+		host = raw
+	}
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return netip.Addr{}, "unknown"
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return netip.Addr{}, host
+	}
+	return addr, addr.String()
+}
+
+func ipInPrefixes(addr netip.Addr, prefixes []netip.Prefix) bool {
+	if !addr.IsValid() {
+		return false
+	}
+	unmapped := addr.Unmap()
+	for _, p := range prefixes {
+		if p.Contains(unmapped) {
+			return true
 		}
 	}
+	return false
+}
 
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err == nil && host != "" {
-		return host
+// ClientIPWithProxyConfig resolves the first untrusted client IP by walking X-Forwarded-For
+// right-to-left along the configured trusted proxy chain.
+//
+// Security properties:
+//   - When proxy trust is disabled, X-Forwarded-For is completely ignored and RemoteAddr is returned.
+//   - When TrustedCIDRs is set and RemoteAddr is not inside TrustedCIDRs, X-Forwarded-For is ignored.
+//   - Neither the leftmost nor rightmost X-Forwarded-For entry is blindly trusted: trailing entries
+//     belonging to TrustedCIDRs and up to (TrustedHops - 1) additional forwarded hops are peeled from
+//     right-to-left (since RemoteAddr counts as proxy hop #1). Malformed XFF entries halt traversal
+//     immediately to prevent attacker-controlled left-hand entries from overriding rate-limit keys.
+func ClientIPWithProxyConfig(r *http.Request, cfg ProxyTrustConfig) string {
+	remoteAddr, fallback := parseRemoteHostIP(r.RemoteAddr)
+	if !cfg.Enabled || (cfg.TrustedHops <= 0 && len(cfg.TrustedCIDRs) == 0) {
+		return fallback
 	}
-	if addr := strings.TrimSpace(r.RemoteAddr); addr != "" {
-		return addr
+	if len(cfg.TrustedCIDRs) > 0 && !ipInPrefixes(remoteAddr, cfg.TrustedCIDRs) {
+		return fallback
 	}
-	return "unknown"
+
+	xffHeader := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
+	if xffHeader == "" {
+		return fallback
+	}
+
+	parts := strings.Split(xffHeader, ",")
+	xffHopsToSkip := cfg.TrustedHops - 1
+	if xffHopsToSkip < 0 {
+		xffHopsToSkip = 0
+	}
+
+	candidate := fallback
+	for i := len(parts) - 1; i >= 0; i-- {
+		entry := strings.TrimSpace(parts[i])
+		if entry == "" {
+			return candidate
+		}
+		addr, err := netip.ParseAddr(entry)
+		if err != nil {
+			// Stop walking left on malformed XFF entries so attacker-supplied left values are ignored.
+			return candidate
+		}
+		unmapped := addr.Unmap()
+		candidate = unmapped.String()
+
+		if len(cfg.TrustedCIDRs) > 0 && ipInPrefixes(unmapped, cfg.TrustedCIDRs) {
+			continue
+		}
+		if xffHopsToSkip > 0 {
+			xffHopsToSkip--
+			continue
+		}
+		return candidate
+	}
+
+	return candidate
+}
+
+// ClientIP preserves simple boolean helper usage with a single trusted proxy hop.
+func ClientIP(r *http.Request, trustProxy bool) string {
+	return ClientIPWithProxyConfig(r, ProxyTrustConfig{
+		Enabled:     trustProxy,
+		TrustedHops: 1,
+	})
 }
 
 // HashRateLimitIdentifier hashes sensitive identifiers (like normalized email) with SHA-256

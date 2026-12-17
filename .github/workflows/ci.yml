@@ -116,7 +116,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build Nexus backend image
-        run: docker build -t nexus-backend:ci ./backend
-      - name: Build Nexus frontend image
-        run: docker build -t nexus-frontend:ci ./frontend
+      - name: Build Nexus backend image and verify RDS CA bundle
+        run: |
+          docker build -t nexus-backend:ci ./backend
+          docker run --rm --entrypoint ls nexus-backend:ci -l /etc/ssl/certs/rds-global-bundle.pem
+      - name: Build Nexus frontend image with relative /api/v1
+        run: docker build --build-arg VITE_API_BASE_URL=/api/v1 -t nexus-frontend:ci ./frontend

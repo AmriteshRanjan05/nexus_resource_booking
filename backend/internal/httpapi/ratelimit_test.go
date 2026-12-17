@@ -98,14 +98,64 @@ func TestMemoryRateLimiterConcurrentRequests(t *testing.T) {
 }
 
 func TestClientIPTrustProxyBehavior(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
-	req.RemoteAddr = "10.0.0.5:41234"
-	req.Header.Set("X-Forwarded-For", "203.0.113.9, 10.0.0.5")
-
-	if got := ClientIP(req, false); got != "10.0.0.5" {
-		t.Fatalf("with trustProxy=false expected RemoteAddr host 10.0.0.5, got %q", got)
+	vpcCIDRs, err := ParseTrustedProxyCIDRs("10.0.0.0/8")
+	if err != nil {
+		t.Fatalf("parse VPC CIDRs: %v", err)
 	}
-	if got := ClientIP(req, true); got != "203.0.113.9" {
-		t.Fatalf("with trustProxy=true expected client IP 203.0.113.9, got %q", got)
+
+	// 1. Local development / proxy trust disabled: ignore spoofed X-Forwarded-For
+	directReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	directReq.RemoteAddr = "198.51.100.14:41234"
+	directReq.Header.Set("X-Forwarded-For", "1.2.3.4, 5.6.7.8")
+	if got := ClientIP(directReq, false); got != "198.51.100.14" {
+		t.Fatalf("trust disabled expected RemoteAddr 198.51.100.14, got %q", got)
+	}
+
+	// 2. Direct attacker connecting outside TrustedCIDRs cannot spoof X-Forwarded-For even with proxy trust enabled
+	spoofDirect := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	spoofDirect.RemoteAddr = "203.0.113.99:5555"
+	spoofDirect.Header.Set("X-Forwarded-For", "1.1.1.1")
+	if got := ClientIPWithProxyConfig(spoofDirect, ProxyTrustConfig{
+		Enabled:      true,
+		TrustedHops:  2,
+		TrustedCIDRs: vpcCIDRs,
+	}); got != "203.0.113.99" {
+		t.Fatalf("untrusted RemoteAddr must ignore XFF, got %q", got)
+	}
+
+	// 3. Single proxy hop (ALB -> ECS): client spoofs leftmost, ALB appends viewer IP at right
+	albReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	albReq.RemoteAddr = "10.0.1.25:41234"
+	albReq.Header.Set("X-Forwarded-For", "9.9.9.9, 203.0.113.9")
+	if got := ClientIPWithProxyConfig(albReq, ProxyTrustConfig{
+		Enabled:      true,
+		TrustedHops:  1,
+		TrustedCIDRs: vpcCIDRs,
+	}); got != "203.0.113.9" {
+		t.Fatalf("single ALB hop expected real viewer 203.0.113.9 (ignoring spoofed 9.9.9.9), got %q", got)
+	}
+
+	// 4. Two proxy hops (CloudFront -> ALB -> ECS): selects first untrusted IP, neither blind leftmost nor rightmost
+	cfAlbReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	cfAlbReq.RemoteAddr = "10.0.1.25:443"
+	cfAlbReq.Header.Set("X-Forwarded-For", "9.9.9.9, 8.8.8.8, 198.51.100.42, 130.176.1.5")
+	if got := ClientIPWithProxyConfig(cfAlbReq, ProxyTrustConfig{
+		Enabled:      true,
+		TrustedHops:  2,
+		TrustedCIDRs: vpcCIDRs,
+	}); got != "198.51.100.42" {
+		t.Fatalf("CloudFront+ALB expected 198.51.100.42, got %q", got)
+	}
+
+	// 5. Malformed X-Forwarded-For stops right-to-left traversal cleanly without trusting spoofed left entries
+	malformedReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	malformedReq.RemoteAddr = "10.0.1.25:443"
+	malformedReq.Header.Set("X-Forwarded-For", "9.9.9.9, not-an-ip, 130.176.1.5")
+	if got := ClientIPWithProxyConfig(malformedReq, ProxyTrustConfig{
+		Enabled:      true,
+		TrustedHops:  2,
+		TrustedCIDRs: vpcCIDRs,
+	}); got != "130.176.1.5" {
+		t.Fatalf("malformed XFF expected safe stop at 130.176.1.5, got %q", got)
 	}
 }

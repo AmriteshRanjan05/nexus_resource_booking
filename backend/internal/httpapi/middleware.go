@@ -48,7 +48,18 @@ func WithMiddleware(next http.Handler, corsOrigin string, logger *slog.Logger) h
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 
 		if corsOrigin != "" {
-			w.Header().Set("Access-Control-Allow-Origin", corsOrigin)
+			allowOrigin := corsOrigin
+			if reqOrigin := strings.TrimRight(strings.TrimSpace(r.Header.Get("Origin")), "/"); reqOrigin != "" {
+				for _, part := range strings.Split(corsOrigin, ",") {
+					if strings.TrimRight(strings.TrimSpace(part), "/") == reqOrigin {
+						allowOrigin = reqOrigin
+						break
+					}
+				}
+			} else if strings.Contains(corsOrigin, ",") {
+				allowOrigin = strings.TrimSpace(strings.Split(corsOrigin, ",")[0])
+			}
+			w.Header().Set("Access-Control-Allow-Origin", allowOrigin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID, Idempotency-Key")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")

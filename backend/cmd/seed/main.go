@@ -17,8 +17,14 @@ func main() {
 		os.Exit(1)
 	}
 
+	effectiveDSN, err := database.ConfigureDSNWithTLS(cfg.DBDSN, cfg.DBSSLMode, cfg.DBSSLCAPath)
+	if err != nil {
+		logger.Error("configure mysql tls", "error", err)
+		os.Exit(1)
+	}
+
 	ctx := context.Background()
-	db, err := database.OpenMySQL(ctx, cfg.DBDSN)
+	db, err := database.OpenMySQL(ctx, effectiveDSN)
 	if err != nil {
 		logger.Error("connect mysql", "error", err)
 		os.Exit(1)
