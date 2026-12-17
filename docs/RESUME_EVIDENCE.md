@@ -18,16 +18,18 @@ Strict honesty policy: Only move items to **Implemented**, **Tested**, or **Veri
 - `TestConcurrentOverlappingBookingsRealMySQL` (`go test -count=1 -p 1 -race -v ./...` against live Docker MySQL 8.4 `nexus_test`)
 - `TestAuthResourcesBookingsAndIdempotency` (RBAC, boundary math, adjacent slots, overlap `409`, idempotent replay `200` / mismatch `409`, cancellation re-booking, inactive resource rejection)
 - `TestBookingRollbackOnMidTransactionFailure` (ACID rollback leaving 0 partial rows), `TestIntervalsOverlap` (`8/8` cases), `TestFitsAvailabilityWindows` (UTC & `America/New_York`)
+- `TestLifecycleAvailabilityDashboardAndRollbackRealMySQL` (availability lookup, scoped booking list, dashboard summary, double-cancel `409`, admin cancel, and zero-row conflict rollback verification)
 - Frontend Vitest + React Testing Library suite (`5/5` tests in `src/tests/App.test.tsx`)
 - `TestAuthRateLimitingIPAndHashedAccountHTTP`, `TestCSRFOriginContentTypeAndLikeEscaping`, and `internal/httpapi` unit/concurrency limiter tests (`TestMemoryRateLimiterWindowAndExpiration`, `TestMemoryRateLimiterConcurrentRequests`, `TestClientIPTrustProxyBehavior`), plus `govulncheck ./...` (`0` vulnerabilities)
-- Live end-to-end browser QA against Go `:8080` + Vite `:5174` + Docker MySQL `:3307`: Demo Admin login -> live dashboard -> UTC slot booking -> live `409 Time Slot Conflict` rejection -> `Refresh Slots` -> booking cancellation & audit timeline -> admin resource management -> `390x844` mobile layout check (zero console/network errors, zero overflow).
+- Automated Playwright Chromium E2E + `@axe-core/playwright` accessibility suite (`1/1` passed in `5.4s` against Go `:8080` + Vite preview `:5174` + MySQL `:3307` with `0` mocked APIs), verifying admin resource creation, availability slots, booking creation, live `409` conflict rejection, cancellation & audit persistence, non-admin `403`, auth `429 RATE_LIMITED`, and zero serious/critical accessibility violations.
 
-## 4. Verified Measurable Results (Phases 6–8)
+## 4. Verified Measurable Results (Phases 6–12)
 - Uncached real-MySQL parallel concurrency test (`go test -count=1 -p 1 -race -v ./...` — `20` simultaneous goroutines requesting overlapping `[14:00, 15:00)` on the same resource): **`201 Created = 1`**, **`409 Conflict = 19`**, confirmed MySQL row count = `1` (`13.50s`, `-race` enabled).
 - Non-overlapping parallel batch (`10` simultaneous goroutines requesting disjoint 30-minute slots): `10/10` succeeded (`201 Created`).
-- Full Go `-race` test suite (Phase 11 uncached run): `internal/app` (`22.428s`), `internal/bookings` (`1.821s`), and `internal/httpapi` (`1.437s`) passed with `0` race detector warnings.
-- Frontend verification: `eslint .`, `prettier --check`, `tsc --noEmit`, `vitest run` (`5/5` passed in `1.18s`), and `vite build` (`164ms`) all passed with `0` errors.
-- Remote GitHub Actions CI ([`50088571576`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50088571576)): `frontend` (`21s`), `docker` (`37s`), and `backend` (`40s` with real MySQL 8.4 & `-race`) all passed on `main`.
+- Full Go `-race` test + coverage run (`-coverpkg=./internal/...`): `internal/app` (`24.743s`), `internal/bookings` (`1.585s`), and `internal/httpapi` (`1.393s`) passed with `0` race warnings and **`64.9%` statement coverage** across `./internal/...`.
+- Frontend verification: `eslint .`, `prettier --check`, `tsc --noEmit`, `vitest run --coverage` (`5/5` passed in `1.47s`, **`57.79%` Statements / `58.51%` Lines**), and `vite build` (`189ms`) all passed with `0` errors.
+- Playwright + Axe E2E: `1/1` Chromium suite passed (`5.4s`) end-to-end against real MySQL 8.4.
+- GitHub Actions CI: configured with automated `backend` (`-race` + `-coverpkg=./internal/...`), `frontend` (`test:coverage`), `e2e` (MySQL 8.4 + seeded Playwright Chromium + Axe), and `docker` jobs.
 
 ## 5. Safe Resume Claims (Verified in Nexus)
 - Built a concurrency-safe Resource Booking & Scheduling platform in **Go (`net/http`, `database/sql`)**, **MySQL 8.4 (InnoDB)**, and **React/TypeScript**, using `SELECT ... FOR UPDATE` parent-row locking and half-open UTC interval overlap checks (`start_at < req.end AND end_at > req.start`).

@@ -1,12 +1,12 @@
 # Build Status — Nexus
 
 ## Current Phase
-- **Current Phase:** Phase 11 — Security Audit and Hardening *(Complete)*
-- **Exact Next Task:** Both repositories hardened and verified locally and on GitHub Actions; ready for optional approved AWS deployment.
+- **Current Phase:** Phase 12 — Integration Testing, Playwright E2E & Quality Engineering *(Complete)*
+- **Exact Next Task:** Ready for Phase 13 / optional approved AWS cloud deployment.
 
 ## Git Status
 - **Current Branch:** `main` (tracking `origin/main` at `https://github.com/AmriteshRanjan05/nexus_resource_booking.git`)
-- **Last Successful Commit Before Docs Update:** `eced919` (`test: wait for cancellation refetch state inside waitFor`).
+- **Last Successful Commit Before Phase 12:** `2a4ac90` (`Phase 11 security remediation`).
 
 ## Completed Tasks
 - [x] Phase 0 & 5: Go `1.27.5` + Docker MySQL 8.4 (`3307`) + React/Vite/Tailwind + CI foundation.
@@ -21,6 +21,7 @@
 - [x] Phase 10: Final security, DB design, uncached Go `-race` concurrency verification (`internal/app` `18.711s` with `20` goroutines: `1` `201 Created`, `19` `409 Conflict`; `internal/bookings` `1.209s`; frontend `5/5` tests `2.49s`), GitHub metadata (`AmriteshRanjan05/nexus_resource_booking`), and resume evidence audit completed.
 - [x] CI Verification: Fixed async refetch assertion race in `frontend/src/tests/App.test.tsx`; verified remote GitHub Actions run [`50088571576`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50088571576) succeeded across all jobs (`frontend` `21s`, `docker` `37s`, `backend` `40s`).
 - [x] Phase 11: Implemented extensible `httpapi.RateLimiterStore` + thread-safe `MemoryRateLimiter` (per-IP & SHA-256-hashed-email auth throttling with background expiration cleanup), `TRUST_PROXY=false` safe default, `Origin`/`Sec-Fetch-Site` CSRF + JSON `Content-Type` enforcement, SQL `LIKE ... ESCAPE '!'` wildcard escaping, threat model (`docs/SECURITY.md`), and security integration tests (`internal/httpapi` + `internal/app`).
+- [x] Phase 12: Added `TestLifecycleAvailabilityDashboardAndRollbackRealMySQL` covering `/auth/me`, `/resources/{id}`, `/availability`, scoped `/bookings`, `/dashboard/summary`, double-cancel `409`, admin cancel, and zero-row rollback; generated Go cross-package `-race` coverage (`64.9%` of `./internal/...` statements) and frontend `@vitest/coverage-v8` baseline (`57.79%` statements / `58.51%` lines); built Playwright + `@axe-core/playwright` real-stack E2E suite (`frontend/e2e/nexus.spec.ts`), added `<main>` landmarks to `/login` & `/register`, and wired `e2e` + coverage into `.github/workflows/ci.yml`.
 
 ## Incomplete Tasks
 - None (Phases 0–10 complete).
@@ -32,16 +33,12 @@
   - Remaining / Deferred: `MemoryRateLimiter` is single-instance only (swap `RateLimiterStore` for Redis when scaling across replicas).
 
 ## Tests Executed & Actual Results
-- `go test -p 1 -race -v ./...` (against Docker `mysql:8.4` `nexus_test`):
-  - `internal/app`: `PASS` (`17.447s`) — `TestAuthResourcesBookingsAndIdempotency` (`2.59s`), `TestConcurrentOverlappingBookingsRealMySQL` (`13.38s`, `20` goroutines: `201 Created=1, 409 Conflict=19`; plus `10/10` non-overlapping concurrent bookings `201`).
-  - `internal/bookings`: `PASS` (`1.393s`) — `TestIntervalsOverlap` (`8/8`), `TestFitsAvailabilityWindows`, `TestBookingRollbackOnMidTransactionFailure`.
-- `go vet ./...`, `go build ./...`, and consecutive `go run ./cmd/seed` runs: all exited 0.
-- Frontend checks (`npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`):
-  - `eslint .`: `0` errors, `0` warnings.
-  - `tsc --noEmit`: `0` errors.
-  - `vitest run`: `5/5` passed in `src/tests/App.test.tsx` (`1.18s` after `waitFor` fix) covering login redirect & dashboard hydration, `409 BOOKING_CONFLICT` alert + `Idempotency-Key` header + slot refresh, booking detail audit timeline & cancellation, admin resource creation, and non-admin RBAC denial.
-  - `vite build`: succeeded (`164ms`, built client bundle `324.67 kB`).
-- Remote GitHub Actions CI ([`50088571576`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50088571576)): `success` across `frontend` (`21s`), `docker` (`37s` multi-stage backend & frontend image builds), and `backend` (`40s` `go vet`, `go build`, and real-MySQL `go test -p 1 -race -v ./...`).
+- `go test -count=1 -p 1 -race -coverpkg=./internal/... -coverprofile=... ./...` (real Docker `mysql:8.4` `nexus_test`):
+  - `internal/app` (`24.743s`), `internal/bookings` (`1.585s`), `internal/httpapi` (`1.393s`): all passed with `0` race warnings; `total: (statements) 64.9%` across `./internal/...` (preserving `TestConcurrentOverlappingBookingsRealMySQL` `20` goroutines -> `1` `201 Created`, `19` `409 Conflict`).
+- Frontend checks (`npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run test:coverage`, `npm run build`):
+  - `vitest run --coverage`: `5/5` passed in `src/tests/App.test.tsx` (`1.47s`); `@vitest/coverage-v8` baseline `57.79%` Statements / `49.61%` Branches / `52.63%` Functions / `58.51%` Lines; `vite build` (`189ms`).
+- Playwright E2E + Axe (`npm run test:e2e`, real Go API `:8080` + Vite preview `:5174` + Docker MySQL `:3307`): `1/1` suite passed (`5.4s`) covering login, admin resource create, availability lookup, booking, `409` conflict + Refresh Slots, detail/cancel/audit persistence, non-admin `403`, `429 RATE_LIMITED`, and `0` serious/critical `@axe-core/playwright` violations.
+- Remote GitHub Actions CI ([`50088571576`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50088571576)): Phase 10/11 green; Phase 12 CI run pending push verification.
 
 ## Latest Architecture Decisions
 - `internal/app/router.go` houses top-level route wiring (avoiding `httpapi <-> auth` import cycle), `-p 1` runs test packages sequentially against shared `nexus_test`, and both `Create` and `Cancel` lock `resources` before `bookings` to prevent deadlocks.

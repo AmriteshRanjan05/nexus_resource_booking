@@ -80,23 +80,29 @@ Open `http://localhost:5174`.
 
 ## Verification Commands
 
-### Backend (Go + Real MySQL `-race` Tests)
+### Backend (Go + Real MySQL `-race` Tests & Coverage)
 ```bash
 cd backend
 go vet ./...
 go build ./...
-go test -count=1 -p 1 -race -v ./...
+go test -count=1 -p 1 -race -coverpkg=./internal/... -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out
 ```
 
-### Frontend
+### Frontend & Playwright E2E + Axe Accessibility
 ```bash
 cd frontend
 npm run lint
 npm run format:check
 npm run typecheck
-npm test
+npm run test:coverage
 npm run build
+
+# Real Chromium E2E + @axe-core/playwright against Go API (:8080), Vite preview (:5174), and MySQL (:3307)
+npx playwright install chromium   # once locally
+npm run test:e2e
 ```
+Note: Ensure MySQL is running and seeded (`go -C ../backend run ./cmd/seed`) and `npm run build` is up to date before running `npm run test:e2e`; GitHub Actions runs `backend`, `frontend`, `e2e`, and `docker` jobs automatically on every push to `main`.
 
 ## Documentation
 

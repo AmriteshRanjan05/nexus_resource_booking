@@ -454,3 +454,137 @@ func TestConcurrentOverlappingBookingsRealMySQL(t *testing.T) {
 		t.Fatalf("expected %d total confirmed rows in MySQL, got %d", 1+nonOverlapCount, dbActiveCount)
 	}
 }
+
+func TestLifecycleAvailabilityDashboardAndRollbackRealMySQL(t *testing.T) {
+	db, srv := setupIntegrationServer(t)
+	adminClient := createAdminAndLogin(t, db, srv.URL)
+	memberClient := registerAndLoginMember(t, srv.URL, "lifecycle-member@nexus.test", "Lifecycle Member")
+	otherMemberClient := registerAndLoginMember(t, srv.URL, "lifecycle-other@nexus.test", "Other Member")
+
+	// Auth /me verification
+	meResp, meBody := doJSON(t, memberClient, http.MethodGet, srv.URL+"/api/v1/auth/me", nil, nil)
+	if meResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /auth/me status = %d (%s)", meResp.StatusCode, string(meBody))
+	}
+
+	// Admin creates a resource open Mondays 08:00..18:00 UTC
+	resResp, resBody := doJSON(t, adminClient, http.MethodPost, srv.URL+"/api/v1/resources", map[string]any{
+		"name":     "Audit Room B",
+		"category": "Meeting Room",
+		"timezone": "UTC",
+		"availabilityWindows": []map[string]int{
+			{"dayOfWeek": 1, "startMinute": 480, "endMinute": 1080},
+		},
+	}, nil)
+	if resResp.StatusCode != http.StatusCreated {
+		t.Fatalf("create resource status = %d (%s)", resResp.StatusCode, string(resBody))
+	}
+	var resParsed struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(resBody, &resParsed)
+	resourceID := resParsed.Data.ID
+
+	// GET resource detail + availability window lookup
+	getRes, _ := doJSON(t, memberClient, http.MethodGet, srv.URL+"/api/v1/resources/"+resourceID, nil, nil)
+	if getRes.StatusCode != http.StatusOK {
+		t.Fatalf("GET /resources/{id} status = %d", getRes.StatusCode)
+	}
+	availResp, availBody := doJSON(t, memberClient, http.MethodGet, srv.URL+"/api/v1/resources/"+resourceID+"/availability?from=2026-12-21T00:00:00Z&to=2026-12-22T00:00:00Z", nil, nil)
+	if availResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /resources/{id}/availability status = %d (%s)", availResp.StatusCode, string(availBody))
+	}
+
+	// Member creates a valid booking -> 201 Created
+	bookResp, bookBody := doJSON(t, memberClient, http.MethodPost, srv.URL+"/api/v1/bookings", map[string]string{
+		"resourceId": resourceID,
+		"title":      "Architecture Sync",
+		"startAt":    "2026-12-21T09:00:00Z",
+		"endAt":      "2026-12-21T10:00:00Z",
+	}, nil)
+	if bookResp.StatusCode != http.StatusCreated {
+		t.Fatalf("create booking status = %d (%s)", bookResp.StatusCode, string(bookBody))
+	}
+	var bookParsed struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(bookBody, &bookParsed)
+	bookingID := bookParsed.Data.ID
+
+	// Failed overlapping booking rolls back cleanly: 0 extra bookings and 0 extra audit rows
+	conflictResp, _ := doJSON(t, otherMemberClient, http.MethodPost, srv.URL+"/api/v1/bookings", map[string]string{
+		"resourceId": resourceID,
+		"title":      "Rollback Trigger",
+		"startAt":    "2026-12-21T09:30:00Z",
+		"endAt":      "2026-12-21T10:30:00Z",
+	}, nil)
+	if conflictResp.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 conflict, got %d", conflictResp.StatusCode)
+	}
+	var totalBookings, totalAuditRows int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM bookings WHERE resource_id = ?`, resourceID).Scan(&totalBookings); err != nil {
+		t.Fatalf("count bookings: %v", err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM booking_audit_logs WHERE booking_id = ?`, bookingID).Scan(&totalAuditRows); err != nil {
+		t.Fatalf("count audit events: %v", err)
+	}
+	if totalBookings != 1 || totalAuditRows != 1 {
+		t.Fatalf("rollback invariant failed: bookings=%d auditEvents=%d", totalBookings, totalAuditRows)
+	}
+
+	// List bookings scoped for member vs otherMember + dashboard summary
+	listMemberResp, listMemberBody := doJSON(t, memberClient, http.MethodGet, srv.URL+"/api/v1/bookings?page=1&limit=10", nil, nil)
+	if listMemberResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /bookings (member) status = %d (%s)", listMemberResp.StatusCode, string(listMemberBody))
+	}
+	var listParsed struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(listMemberBody, &listParsed)
+	if len(listParsed.Data) != 1 || listParsed.Data[0].ID != bookingID {
+		t.Fatalf("member should see own booking %s, got %+v", bookingID, listParsed.Data)
+	}
+
+	listOtherResp, listOtherBody := doJSON(t, otherMemberClient, http.MethodGet, srv.URL+"/api/v1/bookings?page=1&limit=10", nil, nil)
+	if listOtherResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /bookings (other) status = %d", listOtherResp.StatusCode)
+	}
+	var otherParsed struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(listOtherBody, &otherParsed)
+	if len(otherParsed.Data) != 0 {
+		t.Fatalf("other member should not see member's bookings, got %+v", otherParsed.Data)
+	}
+
+	dashResp, dashBody := doJSON(t, adminClient, http.MethodGet, srv.URL+"/api/v1/dashboard/summary", nil, nil)
+	if dashResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /dashboard/summary status = %d (%s)", dashResp.StatusCode, string(dashBody))
+	}
+
+	// Admin cancels member's booking (200), then repeat cancel fails with 409 ALREADY_CANCELLED
+	adminCancel, adminCancelBody := doJSON(t, adminClient, http.MethodPost, srv.URL+"/api/v1/bookings/"+bookingID+"/cancel", nil, nil)
+	if adminCancel.StatusCode != http.StatusOK {
+		t.Fatalf("admin cancel status = %d (%s)", adminCancel.StatusCode, string(adminCancelBody))
+	}
+	doubleCancel, _ := doJSON(t, adminClient, http.MethodPost, srv.URL+"/api/v1/bookings/"+bookingID+"/cancel", nil, nil)
+	if doubleCancel.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 on double cancel, got %d", doubleCancel.StatusCode)
+	}
+
+	var cancelAuditRows int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM booking_audit_logs WHERE booking_id = ?`, bookingID).Scan(&cancelAuditRows); err != nil {
+		t.Fatalf("count audit events after cancel: %v", err)
+	}
+	if cancelAuditRows != 2 {
+		t.Fatalf("expected 2 audit events (created + cancelled), got %d", cancelAuditRows)
+	}
+}
