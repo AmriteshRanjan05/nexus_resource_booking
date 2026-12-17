@@ -27,8 +27,14 @@ func main() {
 		os.Exit(1)
 	}
 
+	effectiveDSN, err := database.ConfigureDSNWithTLS(cfg.DBDSN, cfg.DBSSLMode, cfg.DBSSLCAPath)
+	if err != nil {
+		logger.Error("failed to configure MySQL TLS", "error", err)
+		os.Exit(1)
+	}
+
 	ctx := context.Background()
-	db, err := database.OpenMySQL(ctx, cfg.DBDSN)
+	db, err := database.OpenMySQL(ctx, effectiveDSN)
 	if err != nil {
 		logger.Error("failed to connect to MySQL", "error", err)
 		os.Exit(1)
@@ -45,6 +51,7 @@ func main() {
 	rateLimiter := httpapi.NewMemoryRateLimiter(nil)
 	rateLimiter.StartCleanup(cleanupCtx, 5*time.Minute, 15*time.Minute)
 	authRateCfg := auth.DefaultAuthRateLimitConfig(rateLimiter, cfg.TrustProxy)
+	authRateCfg.ProxyTrust = cfg.ProxyTrustConfig()
 
 	handler := app.NewRouterWithOptions(db, app.RouterOptions{
 		CorsOrigin:      cfg.CorsOrigin,

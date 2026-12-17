@@ -19,8 +19,11 @@ RUN apk add --no-cache ca-certificates tzdata \
 
 COPY --from=builder /out/nexus-api /usr/local/bin/nexus-api
 COPY --from=builder /out/nexus-seed /usr/local/bin/nexus-seed
+COPY certs/rds-global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
 
 ENV APP_ENV=production
+ENV DB_SSL_MODE=verify_full
+ENV DB_SSL_CA_PATH=/etc/ssl/certs/rds-global-bundle.pem
 USER nexus
 
 EXPOSE 8080

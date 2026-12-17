@@ -22,14 +22,14 @@ Strict honesty policy: Only move items to **Implemented**, **Tested**, or **Veri
 - Frontend Vitest + React Testing Library suite (`5/5` tests in `src/tests/App.test.tsx`)
 - `TestAuthRateLimitingIPAndHashedAccountHTTP`, `TestCSRFOriginContentTypeAndLikeEscaping`, and `internal/httpapi` unit/concurrency limiter tests (`TestMemoryRateLimiterWindowAndExpiration`, `TestMemoryRateLimiterConcurrentRequests`, `TestClientIPTrustProxyBehavior`), plus `govulncheck ./...` (`0` vulnerabilities)
 - Automated Playwright Chromium E2E + `@axe-core/playwright` accessibility suite (`1/1` passed in `5.4s` against Go `:8080` + Vite preview `:5174` + MySQL `:3307` with `0` mocked APIs), verifying admin resource creation, availability slots, booking creation, live `409` conflict rejection, cancellation & audit persistence, non-admin `403`, auth `429 RATE_LIMITED`, and zero serious/critical accessibility violations.
+- Phase 13A cloud-readiness hardening (`TestConfigureDSNWithRDSBundleAndRejectsInsecureModes`, `TestRegisteredTLSConfigEnforcesCAAndHostnameVerification`, real-MySQL `GET_LOCK`/`RELEASE_LOCK` contention & 6-goroutine race tests, `TestClientIPTrustProxyBehavior`, `TestConfigDevelopmentAndProductionValidation`, and relative `/api/v1` Vite build)
 
-## 4. Verified Measurable Results (Phases 6–12)
-- Uncached real-MySQL parallel concurrency test (`go test -count=1 -p 1 -race -v ./...` — `20` simultaneous goroutines requesting overlapping `[14:00, 15:00)` on the same resource): **`201 Created = 1`**, **`409 Conflict = 19`**, confirmed MySQL row count = `1` (`13.50s`, `-race` enabled).
+## 4. Verified Measurable Results (Phases 6–13A)
+- Uncached real-MySQL parallel concurrency test (`go test -count=1 -p 1 -race -v ./...` — `20` simultaneous goroutines requesting overlapping `[14:00, 15:00)` on the same resource): **`201 Created = 1`**, **`409 Conflict = 19`**, confirmed MySQL row count = `1` (`13.46s`, `-race` enabled).
 - Non-overlapping parallel batch (`10` simultaneous goroutines requesting disjoint 30-minute slots): `10/10` succeeded (`201 Created`).
-- Full Go `-race` test + coverage run (`-coverpkg=./internal/...`): `internal/app` (`24.743s`), `internal/bookings` (`1.585s`), and `internal/httpapi` (`1.393s`) passed with `0` race warnings and **`64.9%` statement coverage** across `./internal/...`.
-- Frontend verification: `eslint .`, `prettier --check`, `tsc --noEmit`, `vitest run --coverage` (`5/5` passed in `1.47s`, **`57.79%` Statements / `58.51%` Lines**), and `vite build` (`189ms`) all passed with `0` errors.
-- Playwright + Axe E2E: `1/1` Chromium suite passed (`5.4s`) end-to-end against real MySQL 8.4.
-- GitHub Actions CI: configured with automated `backend` (`-race` + `-coverpkg=./internal/...`), `frontend` (`test:coverage`), `e2e` (MySQL 8.4 + seeded Playwright Chromium + Axe), and `docker` jobs.
+- Full Go `-race` test run (Phase 13A): `internal/app` (`25.350s`), `internal/bookings` (`1.484s`), `internal/config` (`1.495s`), `internal/database` (`2.483s`), and `internal/httpapi` (`1.368s`) passed with `0` race warnings.
+- Frontend verification: `eslint .`, `prettier --check`, `tsc --noEmit`, `vitest run --coverage` (`5/5` passed in `1.66s`, `57.79%` Statements / `58.51%` Lines), and `vite build` (`189ms`, plus `VITE_API_BASE_URL=/api/v1` check) passed with `0` errors.
+- Playwright + Axe E2E: `1/1` Chromium suite passed (`7.1s`) end-to-end against real MySQL 8.4; Docker backend (`35.5MB`) and frontend (`76.4MB`) images built cleanly.
 
 ## 5. Safe Resume Claims (Verified in Nexus)
 - Built a concurrency-safe Resource Booking & Scheduling platform in **Go (`net/http`, `database/sql`)**, **MySQL 8.4 (InnoDB)**, and **React/TypeScript**, using `SELECT ... FOR UPDATE` parent-row locking and half-open UTC interval overlap checks (`start_at < req.end AND end_at > req.start`).

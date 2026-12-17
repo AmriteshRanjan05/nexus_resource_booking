@@ -1,12 +1,12 @@
 # Build Status — Nexus
 
 ## Current Phase
-- **Current Phase:** Phase 12 — Integration Testing, Playwright E2E & Quality Engineering *(Complete)*
-- **Exact Next Task:** Ready for Phase 13 / optional approved AWS cloud deployment.
+- **Current Phase:** Phase 13A — Cloud Deployment Readiness Fixes *(Complete on `feat/phase-13a-cloud-readiness`)*
+- **Exact Next Task:** Review Phase 13A PR checks and await explicit approval before Phase 13B AWS infrastructure provisioning (zero AWS resources provisioned yet).
 
 ## Git Status
-- **Current Branch:** `main` (tracking `origin/main` at `https://github.com/AmriteshRanjan05/nexus_resource_booking.git`)
-- **Last Successful Commit Before Phase 12:** `2a4ac90` (`Phase 11 security remediation`).
+- **Current Branch:** `feat/phase-13a-cloud-readiness` (branched from `main` `a256816`).
+- **Last Successful Commit Before Phase 13A:** `a256816` (`test: add Playwright E2E, Axe accessibility checks, Go/V8 coverage, and lifecycle rollback tests`).
 
 ## Completed Tasks
 - [x] Phase 0 & 5: Go `1.27.5` + Docker MySQL 8.4 (`3307`) + React/Vite/Tailwind + CI foundation.
@@ -22,6 +22,7 @@
 - [x] CI Verification: Fixed async refetch assertion race in `frontend/src/tests/App.test.tsx`; verified remote GitHub Actions run [`50088571576`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50088571576) succeeded across all jobs (`frontend` `21s`, `docker` `37s`, `backend` `40s`).
 - [x] Phase 11: Implemented extensible `httpapi.RateLimiterStore` + thread-safe `MemoryRateLimiter` (per-IP & SHA-256-hashed-email auth throttling with background expiration cleanup), `TRUST_PROXY=false` safe default, `Origin`/`Sec-Fetch-Site` CSRF + JSON `Content-Type` enforcement, SQL `LIKE ... ESCAPE '!'` wildcard escaping, threat model (`docs/SECURITY.md`), and security integration tests (`internal/httpapi` + `internal/app`).
 - [x] Phase 12: Added `TestLifecycleAvailabilityDashboardAndRollbackRealMySQL` covering `/auth/me`, `/resources/{id}`, `/availability`, scoped `/bookings`, `/dashboard/summary`, double-cancel `409`, admin cancel, and zero-row rollback; generated Go cross-package `-race` coverage (`64.9%` of `./internal/...` statements) and frontend `@vitest/coverage-v8` baseline (`57.79%` statements / `58.51%` lines); built Playwright + `@axe-core/playwright` real-stack E2E suite (`frontend/e2e/nexus.spec.ts`), added `<main>` landmarks to `/login` & `/register`, and wired `e2e` + coverage into `.github/workflows/ci.yml`.
+- [x] Phase 13A: Added official Amazon RDS global CA bundle (`backend/certs/rds-global-bundle.pem` -> `/etc/ssl/certs/rds-global-bundle.pem`), named TLS config `"rds"` (`internal/database/tls.go`) enforcing CA + hostname verification (rejecting `skip-verify`), dedicated-connection MySQL advisory migration lock (`GET_LOCK`/`RELEASE_LOCK` in `internal/database/mysql.go`), trusted proxy-chain XFF resolution (`ProxyTrustConfig`, `TRUST_PROXY_HOPS`, `TRUSTED_PROXY_CIDRS` in `internal/httpapi/ratelimit.go`), strict production config validation (`internal/config/config.go`), production demo-seed guard (`internal/database/seed.go`), and comma-separated CORS matching (`internal/httpapi/middleware.go`).
 
 ## Incomplete Tasks
 - None (Phases 0–10 complete).
@@ -33,12 +34,12 @@
   - Remaining / Deferred: `MemoryRateLimiter` is single-instance only (swap `RateLimiterStore` for Redis when scaling across replicas).
 
 ## Tests Executed & Actual Results
-- `go test -count=1 -p 1 -race -coverpkg=./internal/... -coverprofile=... ./...` (real Docker `mysql:8.4` `nexus_test`):
-  - `internal/app` (`24.743s`), `internal/bookings` (`1.585s`), `internal/httpapi` (`1.393s`): all passed with `0` race warnings; `total: (statements) 64.9%` across `./internal/...` (preserving `TestConcurrentOverlappingBookingsRealMySQL` `20` goroutines -> `1` `201 Created`, `19` `409 Conflict`).
-- Frontend checks (`npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run test:coverage`, `npm run build`):
-  - `vitest run --coverage`: `5/5` passed in `src/tests/App.test.tsx` (`1.47s`); `@vitest/coverage-v8` baseline `57.79%` Statements / `49.61%` Branches / `52.63%` Functions / `58.51%` Lines; `vite build` (`189ms`).
-- Playwright E2E + Axe (`npm run test:e2e`, real Go API `:8080` + Vite preview `:5174` + Docker MySQL `:3307`): `1/1` suite passed (`5.4s`) covering login, admin resource create, availability lookup, booking, `409` conflict + Refresh Slots, detail/cancel/audit persistence, non-admin `403`, `429 RATE_LIMITED`, and `0` serious/critical `@axe-core/playwright` violations.
-- Remote GitHub Actions CI ([`50088571576`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50088571576)): Phase 10/11 green; Phase 12 CI run pending push verification.
+- `go vet ./...`, `go build ./...`, and `go test -count=1 -p 1 -race -v ./...` (real Docker `mysql:8.4` `nexus_test`):
+  - `internal/app` (`25.350s`), `internal/bookings` (`1.484s`), `internal/config` (`1.495s`), `internal/database` (`2.483s` — TLS CA/hostname handshake tests + real-MySQL `GET_LOCK`/`RELEASE_LOCK` contention, error-path release & 6-goroutine concurrency tests), `internal/httpapi` (`1.368s` — 5-case spoofed/Chain/malformed `ClientIPWithProxyConfig` tests): all passed cleanly under `-race`.
+- Frontend checks (`npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run test:coverage`, `npm run build`): `5/5` passed (`1.66s`, `57.79%` Stmts / `58.51%` Lines); `VITE_API_BASE_URL=/api/v1 npm run build` verified relative `/api/v1` output and zero embedded secrets.
+- Playwright E2E + Axe (`npm run test:e2e`, real Go API `:8080` + Vite preview `:5174` + Docker MySQL `:3307`): `1/1` suite passed (`7.1s`).
+- Docker builds: `nexus-backend:phase13a` (`35.5MB`, verified `/etc/ssl/certs/rds-global-bundle.pem` `114` certs) and `nexus-frontend:phase13a` (`76.4MB` with `VITE_API_BASE_URL=/api/v1`) built cleanly.
+- Remote GitHub Actions CI ([`50150064529`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50150064529)): Phase 12 green on `main` (`a256816`); Phase 13A PR CI run triggered upon push.
 
 ## Latest Architecture Decisions
 - `internal/app/router.go` houses top-level route wiring (avoiding `httpapi <-> auth` import cycle), `-p 1` runs test packages sequentially against shared `nexus_test`, and both `Create` and `Cancel` lock `resources` before `bookings` to prevent deadlocks.

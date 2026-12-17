@@ -8,14 +8,17 @@
 
 | Setting / Component | Development | Production Requirement | Source Reference |
 |---|---|---|---|
-| `APP_ENV` | `development` | `production` (enables `Secure` flag on `nexus_session` cookie) | `backend/internal/config/config.go` |
-| `DB_DSN` | `127.0.0.1:3307/nexus` | RDS MySQL endpoint with `parseTime=true&loc=UTC&tls=true` | `backend/internal/database/mysql.go` |
-| `CORS_ORIGIN` | `http://localhost:5174` | Exact HTTPS CDN/app origin | `backend/internal/httpapi/middleware.go` |
+| `APP_ENV` | `development` | `production` (enables `Secure` flag on `nexus_session`, requires HTTPS `CORS_ORIGIN` and `DB_SSL_MODE=verify_full`) | `backend/internal/config/config.go` |
+| `DB_DSN` | `127.0.0.1:3307/nexus` | RDS MySQL endpoint with `parseTime=true&loc=UTC&multiStatements=true` (`skip-verify` explicitly rejected) | `backend/internal/database/tls.go`, `mysql.go` |
+| `DB_SSL_MODE` / `DB_SSL_CA_PATH` | `disabled` | `verify_full` using `/etc/ssl/certs/rds-global-bundle.pem` (`RegisterMySQLTLSConfig("rds", ...)`, CA + hostname verification) | `backend/internal/database/tls.go`, `backend/certs/rds-global-bundle.pem` |
+| `CORS_ORIGIN` | `http://localhost:5174` | Exact HTTPS origin(s), comma-separated; wildcards and `http://` rejected in production | `backend/internal/config/config.go`, `httpapi/middleware.go` |
 | Logging | `log/slog` JSON handler | JSON stdout (`slog.NewJSONHandler`) -> CloudWatch Logs | `backend/cmd/api/main.go` |
-| Proxy & Rate Limit | `TRUST_PROXY=false`, `MemoryRateLimiter` | Set **`TRUST_PROXY=true`** behind single ALB; swap `RateLimiterStore` with Redis for multi-task rate limits | `backend/internal/httpapi/ratelimit.go` |
-| CSRF & Media Type | Same-origin localhost | Set `CORS_ORIGIN` to exact HTTPS app origin; `Origin`/`Sec-Fetch-Site` + JSON `Content-Type` checked automatically | `backend/internal/httpapi/middleware.go` |
+| Proxy & Rate Limit | `TRUST_PROXY=false`, `TRUST_PROXY_HOPS=0`, `MemoryRateLimiter` | Set **`TRUST_PROXY=true`**, **`TRUST_PROXY_HOPS=1`** (ALB -> ECS) or **`2`** (CloudFront -> ALB -> ECS), and **`TRUSTED_PROXY_CIDRS`** (e.g. VPC CIDR `10.0.0.0/16`) so right-to-left XFF resolution rejects spoofed headers; swap `RateLimiterStore` with Redis for multi-task limits | `backend/internal/httpapi/ratelimit.go`, `config/config.go` |
+| CSRF & Media Type | Same-origin localhost | Same-origin CloudFront (`VITE_API_BASE_URL=/api/v1`) or same-registrable-domain subdomains (`Sec-Fetch-Site` rejects `cross-site`) | `backend/internal/httpapi/middleware.go` |
+| Migration Lock | `GET_LOCK` (`15s` timeout) | `RunMigrationsWithLock` runs DDL on a single dedicated `*sql.Conn` with `GET_LOCK` / `RELEASE_LOCK` cleanup | `backend/internal/database/mysql.go` |
+| Demo Seed Guard | Allowed when `APP_ENV=development` | Refused in `APP_ENV=production` unless `ALLOW_DEMO_SEED=true` and `SEED_DEMO_PASSWORD` >= 12 chars | `backend/internal/database/seed.go` |
 | Timezone Data | Host macOS `/usr/share/zoneinfo` | Alpine `tzdata` package installed in runtime image for `time.LoadLocation()` | `backend/Dockerfile` |
-| Security Headers | Middleware defaults | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` | `backend/internal/httpapi/middleware.go` |
+| Security Headers | Middleware defaults | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Content-Security-Policy` | `backend/internal/httpapi/middleware.go` |
 | Health Check | `GET /api/v1/health` | Runs `db.PingContext(ctx)` against MySQL; ALB check every 30s | `backend/internal/app/router.go`, `backend/Dockerfile` |
 | Graceful Shutdown | `SIGINT` / `SIGTERM` | `srv.Shutdown(5s)` drains active HTTP booking transactions before `db.Close()` | `backend/cmd/api/main.go` |
 

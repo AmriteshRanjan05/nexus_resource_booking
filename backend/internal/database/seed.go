@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,7 +14,15 @@ import (
 )
 
 func SeedDemo(ctx context.Context, db *sql.DB) error {
-	demoPass := os.Getenv("SEED_DEMO_PASSWORD")
+	isProd := strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production")
+	if isProd && strings.TrimSpace(os.Getenv("ALLOW_DEMO_SEED")) != "true" {
+		return fmt.Errorf("refusing to seed demo credentials in production without ALLOW_DEMO_SEED=true")
+	}
+
+	demoPass := strings.TrimSpace(os.Getenv("SEED_DEMO_PASSWORD"))
+	if isProd && len(demoPass) < 12 {
+		return fmt.Errorf("SEED_DEMO_PASSWORD (>= 12 chars) must be explicitly set when seeding in production")
+	}
 	if demoPass == "" {
 		demoPass = "ChangeMe-123!"
 	}

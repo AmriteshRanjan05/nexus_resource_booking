@@ -12,6 +12,7 @@ import (
 type AuthRateLimitConfig struct {
 	Store           httpapi.RateLimiterStore
 	TrustProxy      bool
+	ProxyTrust      httpapi.ProxyTrustConfig
 	Window          time.Duration
 	RegisterIPMax   int
 	LoginIPMax      int
@@ -22,14 +23,32 @@ func DefaultAuthRateLimitConfig(store httpapi.RateLimiterStore, trustProxy bool)
 	if store == nil {
 		store = httpapi.NewMemoryRateLimiter(nil)
 	}
+	hops := 0
+	if trustProxy {
+		hops = 1
+	}
 	return AuthRateLimitConfig{
-		Store:           store,
-		TrustProxy:      trustProxy,
+		Store:      store,
+		TrustProxy: trustProxy,
+		ProxyTrust: httpapi.ProxyTrustConfig{
+			Enabled:     trustProxy,
+			TrustedHops: hops,
+		},
 		Window:          15 * time.Minute,
 		RegisterIPMax:   30,
 		LoginIPMax:      60,
 		LoginAccountMax: 10,
 	}
+}
+
+func (c AuthRateLimitConfig) resolvedProxyTrust() httpapi.ProxyTrustConfig {
+	if c.ProxyTrust.Enabled || c.ProxyTrust.TrustedHops > 0 || len(c.ProxyTrust.TrustedCIDRs) > 0 {
+		return c.ProxyTrust
+	}
+	if c.TrustProxy {
+		return httpapi.ProxyTrustConfig{Enabled: true, TrustedHops: 1}
+	}
+	return httpapi.ProxyTrustConfig{}
 }
 
 type Handler struct {
@@ -77,7 +96,7 @@ func (h *Handler) enforceLimit(w http.ResponseWriter, r *http.Request, key strin
 }
 
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
-	ip := httpapi.ClientIP(r, h.rateLimit.TrustProxy)
+	ip := httpapi.ClientIPWithProxyConfig(r, h.rateLimit.resolvedProxyTrust())
 	if !h.enforceLimit(w, r, "auth:register:ip:"+ip, h.rateLimit.RegisterIPMax) {
 		return
 	}
@@ -106,7 +125,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
-	ip := httpapi.ClientIP(r, h.rateLimit.TrustProxy)
+	ip := httpapi.ClientIPWithProxyConfig(r, h.rateLimit.resolvedProxyTrust())
 	if !h.enforceLimit(w, r, "auth:login:ip:"+ip, h.rateLimit.LoginIPMax) {
 		return
 	}
