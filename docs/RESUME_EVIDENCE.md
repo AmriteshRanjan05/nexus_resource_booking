@@ -28,9 +28,9 @@ Strict honesty policy: Only move items to **Implemented**, **Tested**, or **Veri
 ## 4. Verified Measurable Results (Phases 6–13B-2)
 - Uncached real-MySQL parallel concurrency test (`go test -count=1 -p 1 -race -v ./...` — `20` simultaneous goroutines requesting overlapping `[14:00, 15:00)` on the same resource): **`201 Created = 1`**, **`409 Conflict = 19`**, confirmed MySQL row count = `1` (`13.46s`, `-race` enabled).
 - Non-overlapping parallel batch (`10` simultaneous goroutines requesting disjoint 30-minute slots): `10/10` succeeded (`201 Created`).
-- Full Go `-race` test run (Phase 13B-2 uncached): `internal/app` (`29.144s`), `internal/bookings` (`1.547s`), `internal/config` (`1.158s`), `internal/database` (`2.261s`), and `internal/httpapi` (`1.130s`) passed with `0` race warnings, alongside `govulncheck ./...` (`0` vulnerabilities).
-- Frontend verification: `eslint .`, `tsc --noEmit`, `vitest run` (`5/5` passed in `1.21s`), and `vite build` (`182ms`) passed with `0` errors.
-- Playwright + Axe E2E: `1/1` Chromium suite passed (`6.7s`) end-to-end against real MySQL 8.4; `trivy fs` reported `0` Go/npm vulns and `0` `backend/Dockerfile` misconfigs (`trivy image nexus-backend:phase13b2` showed `0` binary CVEs and `3 HIGH` on EOL `alpine:3.21.10` `busybox` `CVE-2026-140044`).
+- Full Go `-race` test run (Phase 13B-2B uncached): `internal/app` (`28.455s`), `internal/bookings` (`1.503s`), `internal/config` (`1.434s`), `internal/database` (`2.510s`), and `internal/httpapi` (`1.336s`, including multi-header & bracketed IPv6/port tests) passed with `0` race warnings, alongside `govulncheck ./...` (`0` vulnerabilities).
+- Frontend verification: `eslint .`, `tsc --noEmit`, `vitest run` (`5/5` passed in `1.15s`), and `vite build` (`187ms`) passed with `0` errors.
+- Playwright + Axe E2E: `1/1` Chromium suite passed (`8.1s`) end-to-end against real MySQL 8.4; `trivy fs` reported `0` Go/npm vulns and `0` `backend/Dockerfile` misconfigs (`trivy image nexus-backend:phase13b2b` on `alpine:3.23.8` showed `0` Go binary CVEs and `3 HIGH` on `busybox 1.37.0-r31` `CVE-2026-38754`).
 - GitHub Actions CI (`main` merge `8f912c9`, run [`50157619583`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50157619583)): `backend` (`1m15s` with `-race` + coverage), `frontend` (`27s`), `e2e` (`1m27s`, Playwright + Axe), and `docker` (`48s`, RDS CA + relative API build) all **`success`**.
 
 ## 5. Safe Resume Claims (Verified in Nexus)

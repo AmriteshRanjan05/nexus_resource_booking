@@ -235,14 +235,18 @@ func ClientIPWithProxyConfig(r *http.Request, cfg ProxyTrustConfig) string {
 		return fallback
 	}
 
-	if xffHeader := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xffHeader != "" {
-		rawParts := strings.Split(xffHeader, ",")
-		return peelProxyChainRightToLeft(rawParts, fallback, cfg, parseProxyEntryIP)
+	if xffValues := r.Header.Values("X-Forwarded-For"); len(xffValues) > 0 {
+		if xffHeader := strings.TrimSpace(strings.Join(xffValues, ",")); xffHeader != "" {
+			rawParts := strings.Split(xffHeader, ",")
+			return peelProxyChainRightToLeft(rawParts, fallback, cfg, parseProxyEntryIP)
+		}
 	}
 
-	if forwardedHeader := strings.TrimSpace(r.Header.Get("Forwarded")); forwardedHeader != "" {
-		rawElements := strings.Split(forwardedHeader, ",")
-		return peelProxyChainRightToLeft(rawElements, fallback, cfg, parseForwardedElementIP)
+	if fwdValues := r.Header.Values("Forwarded"); len(fwdValues) > 0 {
+		if forwardedHeader := strings.TrimSpace(strings.Join(fwdValues, ",")); forwardedHeader != "" {
+			rawElements := strings.Split(forwardedHeader, ",")
+			return peelProxyChainRightToLeft(rawElements, fallback, cfg, parseForwardedElementIP)
+		}
 	}
 
 	return fallback
@@ -294,7 +298,27 @@ func parseProxyEntryIP(raw string) (netip.Addr, bool) {
 	return addr, true
 }
 
+func isValidOptionalPortSuffix(rest string) bool {
+	if rest == "" {
+		return true
+	}
+	if len(rest) < 2 || rest[0] != ':' || len(rest) > 6 {
+		return false
+	}
+	portStr := rest[1:]
+	for i := 0; i < len(portStr); i++ {
+		if portStr[i] < '0' || portStr[i] > '9' {
+			return false
+		}
+	}
+	port, err := strconv.Atoi(portStr)
+	return err == nil && port >= 1 && port <= 65535
+}
+
 func parseForwardedElementIP(element string) (netip.Addr, bool) {
+	var parsed netip.Addr
+	var seenFor bool
+
 	for _, param := range strings.Split(element, ";") {
 		idx := strings.IndexByte(param, '=')
 		if idx == -1 {
@@ -304,6 +328,11 @@ func parseForwardedElementIP(element string) (netip.Addr, bool) {
 		if key != "for" {
 			continue
 		}
+		if seenFor {
+			return netip.Addr{}, false
+		}
+		seenFor = true
+
 		val := strings.TrimSpace(param[idx+1:])
 		if len(val) >= 2 && val[0] == '"' && val[len(val)-1] == '"' {
 			val = strings.TrimSpace(val[1 : len(val)-1])
@@ -311,22 +340,44 @@ func parseForwardedElementIP(element string) (netip.Addr, bool) {
 		if val == "" {
 			return netip.Addr{}, false
 		}
+
 		if val[0] == '[' {
 			closeIdx := strings.IndexByte(val, ']')
-			if closeIdx == -1 {
+			if closeIdx <= 1 {
 				return netip.Addr{}, false
 			}
-			val = val[1:closeIdx]
-		} else if ap, err := netip.ParseAddrPort(val); err == nil {
-			return ap.Addr(), true
+			inner := val[1:closeIdx]
+			rest := val[closeIdx+1:]
+			if !isValidOptionalPortSuffix(rest) {
+				return netip.Addr{}, false
+			}
+			addr, err := netip.ParseAddr(inner)
+			if err != nil || !addr.Is6() {
+				return netip.Addr{}, false
+			}
+			parsed = addr
+			continue
 		}
+
+		if ap, err := netip.ParseAddrPort(val); err == nil {
+			if ap.Port() == 0 {
+				return netip.Addr{}, false
+			}
+			parsed = ap.Addr()
+			continue
+		}
+
 		addr, err := netip.ParseAddr(val)
 		if err != nil {
 			return netip.Addr{}, false
 		}
-		return addr, true
+		parsed = addr
 	}
-	return netip.Addr{}, false
+
+	if !seenFor {
+		return netip.Addr{}, false
+	}
+	return parsed, true
 }
 
 // ClientIP preserves simple boolean helper usage with a single trusted proxy hop.

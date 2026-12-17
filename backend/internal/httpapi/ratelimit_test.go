@@ -189,4 +189,71 @@ func TestClientIPTrustProxyBehavior(t *testing.T) {
 	if got := ClientIP(fwdDisabled, false); got != "192.0.2.88" {
 		t.Fatalf("disabled trust must ignore Forwarded, got %q", got)
 	}
+
+	// 8. Multiple X-Forwarded-For header lines (duplicate headers must not ignore rightmost proxy lines)
+	multiXFF := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	multiXFF.RemoteAddr = "10.0.1.25:443"
+	multiXFF.Header.Add("X-Forwarded-For", "1.1.1.1, 8.8.8.8")
+	multiXFF.Header.Add("X-Forwarded-For", "198.51.100.90, 130.176.1.5")
+	if got := ClientIPWithProxyConfig(multiXFF, ProxyTrustConfig{
+		Enabled:      true,
+		TrustedHops:  2,
+		TrustedCIDRs: vpcCIDRs,
+	}); got != "198.51.100.90" {
+		t.Fatalf("multiple XFF lines expected 198.51.100.90 (ignoring spoofed line 1), got %q", got)
+	}
+
+	// 9. Multiple Forwarded header lines (duplicate headers across hops)
+	multiFwd := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	multiFwd.RemoteAddr = "10.0.1.25:443"
+	multiFwd.Header.Add("Forwarded", "for=1.1.1.1, for=8.8.8.8")
+	multiFwd.Header.Add("Forwarded", `for="198.51.100.91:443";proto=https`)
+	multiFwd.Header.Add("Forwarded", "for=130.176.1.5")
+	if got := ClientIPWithProxyConfig(multiFwd, ProxyTrustConfig{
+		Enabled:      true,
+		TrustedHops:  2,
+		TrustedCIDRs: vpcCIDRs,
+	}); got != "198.51.100.91" {
+		t.Fatalf("multiple Forwarded lines expected 198.51.100.91, got %q", got)
+	}
+
+	// 10. Malformed brackets, invalid ports, bracketed IPv4, duplicate for=, and unclosed brackets halt safely
+	malformedFwdCases := []struct {
+		name      string
+		headerVal string
+		want      string
+	}{
+		{"trailing_junk_after_bracket", `for=1.1.1.1, for="[2001:db8::1]junk", for=130.176.1.5`, "130.176.1.5"},
+		{"invalid_port_overflow", `for=1.1.1.1, for="[2001:db8::1]:99999", for=130.176.1.5`, "130.176.1.5"},
+		{"invalid_port_alpha", `for=1.1.1.1, for="[2001:db8::1]:abc", for=130.176.1.5`, "130.176.1.5"},
+		{"port_zero_rejected", `for=1.1.1.1, for="198.51.100.5:0", for=130.176.1.5`, "130.176.1.5"},
+		{"bracketed_ipv4_rejected", `for=1.1.1.1, for="[198.51.100.5]:443", for=130.176.1.5`, "130.176.1.5"},
+		{"unclosed_bracket", `for=1.1.1.1, for="[2001:db8::1", for=130.176.1.5`, "130.176.1.5"},
+		{"duplicate_for_param", `for=1.1.1.1, for=2.2.2.2;for=198.51.100.5, for=130.176.1.5`, "130.176.1.5"},
+	}
+	for _, tc := range malformedFwdCases {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+		req.RemoteAddr = "10.0.1.25:443"
+		req.Header.Set("Forwarded", tc.headerVal)
+		got := ClientIPWithProxyConfig(req, ProxyTrustConfig{
+			Enabled:      true,
+			TrustedHops:  2,
+			TrustedCIDRs: vpcCIDRs,
+		})
+		if got != tc.want {
+			t.Fatalf("%s: expected safe stop at %q, got %q", tc.name, tc.want, got)
+		}
+	}
+
+	// 11. Bare IPv6 in Forwarded brackets without port succeeds cleanly
+	bareV6Bracket := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	bareV6Bracket.RemoteAddr = "10.0.1.25:443"
+	bareV6Bracket.Header.Set("Forwarded", `for="[2001:db8::99]", for=130.176.1.5`)
+	if got := ClientIPWithProxyConfig(bareV6Bracket, ProxyTrustConfig{
+		Enabled:      true,
+		TrustedHops:  2,
+		TrustedCIDRs: vpcCIDRs,
+	}); got != "2001:db8::99" {
+		t.Fatalf("bracketed IPv6 without port expected 2001:db8::99, got %q", got)
+	}
 }
