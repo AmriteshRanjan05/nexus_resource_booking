@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -59,6 +60,13 @@ func WithMiddleware(next http.Handler, corsOrigin string, logger *slog.Logger) h
 			return
 		}
 
+		if !isSafeMethod(r.Method) {
+			if errMsg := validateCSRFFromHeaders(r, corsOrigin); errMsg != "" {
+				WriteError(w, r, http.StatusForbidden, "CSRF_FORBIDDEN", errMsg)
+				return
+			}
+		}
+
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		start := time.Now()
 
@@ -79,4 +87,62 @@ func WithMiddleware(next http.Handler, corsOrigin string, logger *slog.Logger) h
 			"durationMs", time.Since(start).Milliseconds(),
 		)
 	})
+}
+
+func isSafeMethod(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	default:
+		return false
+	}
+}
+
+// validateCSRFFromHeaders implements Origin + Fetch Metadata protection for cookie-authenticated
+// unsafe HTTP requests.
+//
+// Missing-Origin behavior: non-browser clients (curl, automated Go/HTTP tests) do not send Origin
+// or Sec-Fetch-Site headers and are allowed. Cross-site Fetch Metadata headers, mismatched Origin
+// or Referer values, and same-site sibling-subdomain requests without a matching Origin when
+// carrying a session cookie are rejected with 403 CSRF_FORBIDDEN.
+func validateCSRFFromHeaders(r *http.Request, allowedOriginsRaw string) string {
+	secFetchSite := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
+	if secFetchSite == "cross-site" {
+		return "Cross-site state-changing request rejected"
+	}
+
+	allowed := make(map[string]bool)
+	for _, part := range strings.Split(allowedOriginsRaw, ",") {
+		trimmed := strings.TrimRight(strings.TrimSpace(part), "/")
+		if trimmed != "" {
+			allowed[trimmed] = true
+		}
+	}
+
+	if origin := strings.TrimRight(strings.TrimSpace(r.Header.Get("Origin")), "/"); origin != "" {
+		if len(allowed) > 0 && !allowed[origin] {
+			return "Request origin is not permitted"
+		}
+		return ""
+	}
+
+	if referer := strings.TrimSpace(r.Header.Get("Referer")); referer != "" {
+		parsed, err := url.Parse(referer)
+		if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+			return "Request referer origin is not permitted"
+		}
+		refOrigin := parsed.Scheme + "://" + parsed.Host
+		if len(allowed) > 0 && !allowed[refOrigin] {
+			return "Request referer origin is not permitted"
+		}
+		return ""
+	}
+
+	if secFetchSite == "same-site" {
+		if _, err := r.Cookie("nexus_session"); err == nil {
+			return "Origin header required for same-site cookie-authenticated request"
+		}
+	}
+
+	return ""
 }

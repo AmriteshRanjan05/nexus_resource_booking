@@ -135,6 +135,17 @@ func (s *Service) GetByID(ctx context.Context, id string) (Resource, error) {
 	return r, nil
 }
 
+// EscapeLikePattern escapes LIKE metacharacters using '!' as the explicit SQL ESCAPE character
+// so user-entered '%', '_', and '!' match literally without SQL mode ambiguity.
+func EscapeLikePattern(raw string) string {
+	replacer := strings.NewReplacer(
+		"!", "!!",
+		"%", "!%",
+		"_", "!_",
+	)
+	return replacer.Replace(strings.TrimSpace(raw))
+}
+
 func (s *Service) List(ctx context.Context, search, category string, activeOnly bool, page, limit int) ([]Resource, int, error) {
 	var clauses []string
 	var args []any
@@ -147,8 +158,8 @@ func (s *Service) List(ctx context.Context, search, category string, activeOnly 
 		args = append(args, strings.TrimSpace(category))
 	}
 	if strings.TrimSpace(search) != "" {
-		like := "%" + strings.TrimSpace(search) + "%"
-		clauses = append(clauses, "(name LIKE ? OR description LIKE ? OR location LIKE ?)")
+		like := "%" + EscapeLikePattern(search) + "%"
+		clauses = append(clauses, "(name LIKE ? ESCAPE '!' OR description LIKE ? ESCAPE '!' OR location LIKE ? ESCAPE '!')")
 		args = append(args, like, like, like)
 	}
 

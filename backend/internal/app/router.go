@@ -17,11 +17,38 @@ import (
 //go:embed openapi.yaml
 var openAPISpec []byte
 
-func NewRouter(db *sql.DB, corsOrigin, appEnv string, sessionTTLHours int, logger *slog.Logger) http.Handler {
-	mux := http.NewServeMux()
+type RouterOptions struct {
+	CorsOrigin      string
+	AppEnv          string
+	SessionTTLHours int
+	Logger          *slog.Logger
+	TrustProxy      bool
+	AuthRateLimit   *auth.AuthRateLimitConfig
+}
 
-	authSvc := auth.NewService(db, sessionTTLHours)
-	authHandler := auth.NewHandler(authSvc, appEnv)
+func NewRouter(db *sql.DB, corsOrigin, appEnv string, sessionTTLHours int, logger *slog.Logger) http.Handler {
+	return NewRouterWithOptions(db, RouterOptions{
+		CorsOrigin:      corsOrigin,
+		AppEnv:          appEnv,
+		SessionTTLHours: sessionTTLHours,
+		Logger:          logger,
+	})
+}
+
+func NewRouterWithOptions(db *sql.DB, opts RouterOptions) http.Handler {
+	mux := http.NewServeMux()
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+
+	rateLimitCfg := auth.DefaultAuthRateLimitConfig(nil, opts.TrustProxy)
+	if opts.AuthRateLimit != nil {
+		rateLimitCfg = *opts.AuthRateLimit
+	}
+
+	authSvc := auth.NewService(db, opts.SessionTTLHours)
+	authHandler := auth.NewHandler(authSvc, opts.AppEnv, rateLimitCfg)
 
 	resSvc := resources.NewService(db)
 	resHandler := resources.NewHandler(resSvc)
@@ -86,5 +113,5 @@ func NewRouter(db *sql.DB, corsOrigin, appEnv string, sessionTTLHours int, logge
 		httpapi.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Route "+r.Method+" "+r.URL.Path+" not found")
 	})
 
-	return httpapi.WithMiddleware(mux, corsOrigin, logger)
+	return httpapi.WithMiddleware(mux, opts.CorsOrigin, logger)
 }

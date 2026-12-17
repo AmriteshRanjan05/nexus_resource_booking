@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"strconv"
 )
+
+var ErrUnsupportedMediaType = errors.New("content-type must be application/json")
 
 type APIError struct {
 	Code      string `json:"code"`
@@ -49,6 +52,10 @@ func WriteError(w http.ResponseWriter, r *http.Request, status int, code, messag
 }
 
 func DecodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		return ErrUnsupportedMediaType
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
@@ -59,6 +66,14 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 		return errors.New("request body must contain a single JSON object")
 	}
 	return nil
+}
+
+func WriteDecodeError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, ErrUnsupportedMediaType) {
+		WriteError(w, r, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", "Content-Type must be application/json")
+		return
+	}
+	WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
 }
 
 func ParsePagination(r *http.Request) (int, int) {

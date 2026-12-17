@@ -26,7 +26,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 
 	var in CreateBookingInput
 	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
-		httpapi.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
+		httpapi.WriteDecodeError(w, r, err)
 		return
 	}
 

@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/AmriteshRanjan05/nexus_resource_booking/internal/app"
+	"github.com/AmriteshRanjan05/nexus_resource_booking/internal/auth"
 	"github.com/AmriteshRanjan05/nexus_resource_booking/internal/config"
 	"github.com/AmriteshRanjan05/nexus_resource_booking/internal/database"
+	"github.com/AmriteshRanjan05/nexus_resource_booking/internal/httpapi"
 )
 
 func main() {
@@ -38,7 +40,20 @@ func main() {
 		os.Exit(1)
 	}
 
-	handler := app.NewRouter(db, cfg.CorsOrigin, cfg.AppEnv, cfg.SessionTTLHours, logger)
+	cleanupCtx, cleanupCancel := context.WithCancel(context.Background())
+	defer cleanupCancel()
+	rateLimiter := httpapi.NewMemoryRateLimiter(nil)
+	rateLimiter.StartCleanup(cleanupCtx, 5*time.Minute, 15*time.Minute)
+	authRateCfg := auth.DefaultAuthRateLimitConfig(rateLimiter, cfg.TrustProxy)
+
+	handler := app.NewRouterWithOptions(db, app.RouterOptions{
+		CorsOrigin:      cfg.CorsOrigin,
+		AppEnv:          cfg.AppEnv,
+		SessionTTLHours: cfg.SessionTTLHours,
+		Logger:          logger,
+		TrustProxy:      cfg.TrustProxy,
+		AuthRateLimit:   &authRateCfg,
+	})
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
 		Handler:           handler,

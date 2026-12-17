@@ -1,8 +1,8 @@
 # Build Status — Nexus
 
 ## Current Phase
-- **Current Phase:** Phase 10 — Final Engineering and Resume Review *(Complete)*
-- **Exact Next Task:** Portfolio project complete; ready for demonstration, interviews, and optional approved AWS deployment.
+- **Current Phase:** Phase 11 — Security Audit and Hardening *(Complete)*
+- **Exact Next Task:** Both repositories hardened and verified locally and on GitHub Actions; ready for optional approved AWS deployment.
 
 ## Git Status
 - **Current Branch:** `main` (tracking `origin/main` at `https://github.com/AmriteshRanjan05/nexus_resource_booking.git`)
@@ -20,12 +20,16 @@
 - [x] Phase 9: Added multi-stage `backend/Dockerfile` (`golang:1.27-alpine` -> `alpine:3.21` + `tzdata`), `frontend/Dockerfile` (`nginx:1.27-alpine`), `frontend/nginx.conf`, and `.dockerignore` files; verified `docker build` for both images; updated CI with `docker` build verification job; wrote comprehensive AWS reference architecture, Kubernetes vs. ECS Fargate evaluation, and `docs/DEMO_SCRIPT.md`.
 - [x] Phase 10: Final security, DB design, uncached Go `-race` concurrency verification (`internal/app` `18.711s` with `20` goroutines: `1` `201 Created`, `19` `409 Conflict`; `internal/bookings` `1.209s`; frontend `5/5` tests `2.49s`), GitHub metadata (`AmriteshRanjan05/nexus_resource_booking`), and resume evidence audit completed.
 - [x] CI Verification: Fixed async refetch assertion race in `frontend/src/tests/App.test.tsx`; verified remote GitHub Actions run [`50088571576`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50088571576) succeeded across all jobs (`frontend` `21s`, `docker` `37s`, `backend` `40s`).
+- [x] Phase 11: Implemented extensible `httpapi.RateLimiterStore` + thread-safe `MemoryRateLimiter` (per-IP & SHA-256-hashed-email auth throttling with background expiration cleanup), `TRUST_PROXY=false` safe default, `Origin`/`Sec-Fetch-Site` CSRF + JSON `Content-Type` enforcement, SQL `LIKE ... ESCAPE '!'` wildcard escaping, threat model (`docs/SECURITY.md`), and security integration tests (`internal/httpapi` + `internal/app`).
 
 ## Incomplete Tasks
 - None (Phases 0–10 complete).
 
 ## Known Bugs / Blockers
-- None in Go backend (`go vet`, `go build`, `go test -p 1 -race -v ./...` all pass).
+- None in Go backend tests (`go vet`, `go build`, `go test -p 1 -race -v ./...`, `govulncheck ./...` all clean with `0` Go vulnerabilities; frontend `npm audit` shows `0` vulnerabilities).
+- **Phase 11 Security Status (`docs/SECURITY.md`):**
+  - Implemented & verified: `RateLimiterStore` / `MemoryRateLimiter`, `TRUST_PROXY=false` default, `Origin`/`Sec-Fetch-Site` + `Content-Type: application/json` guards, `LIKE ... ESCAPE '!'`, and `govulncheck ./...` clean (`internal/app` `22.428s`, `internal/bookings` `1.821s`, `internal/httpapi` `1.437s`, all passing under `-race`).
+  - Remaining / Deferred: `MemoryRateLimiter` is single-instance only (swap `RateLimiterStore` for Redis when scaling across replicas).
 
 ## Tests Executed & Actual Results
 - `go test -p 1 -race -v ./...` (against Docker `mysql:8.4` `nexus_test`):

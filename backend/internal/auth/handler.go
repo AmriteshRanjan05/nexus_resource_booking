@@ -3,18 +3,50 @@ package auth
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/AmriteshRanjan05/nexus_resource_booking/internal/httpapi"
 )
 
-type Handler struct {
-	service *Service
-	appEnv  string
+type AuthRateLimitConfig struct {
+	Store           httpapi.RateLimiterStore
+	TrustProxy      bool
+	Window          time.Duration
+	RegisterIPMax   int
+	LoginIPMax      int
+	LoginAccountMax int
 }
 
-func NewHandler(service *Service, appEnv string) *Handler {
-	return &Handler{service: service, appEnv: appEnv}
+func DefaultAuthRateLimitConfig(store httpapi.RateLimiterStore, trustProxy bool) AuthRateLimitConfig {
+	if store == nil {
+		store = httpapi.NewMemoryRateLimiter(nil)
+	}
+	return AuthRateLimitConfig{
+		Store:           store,
+		TrustProxy:      trustProxy,
+		Window:          15 * time.Minute,
+		RegisterIPMax:   30,
+		LoginIPMax:      60,
+		LoginAccountMax: 10,
+	}
+}
+
+type Handler struct {
+	service   *Service
+	appEnv    string
+	rateLimit AuthRateLimitConfig
+}
+
+func NewHandler(service *Service, appEnv string, rateLimit ...AuthRateLimitConfig) *Handler {
+	cfg := DefaultAuthRateLimitConfig(nil, false)
+	if len(rateLimit) > 0 {
+		cfg = rateLimit[0]
+		if cfg.Window <= 0 {
+			cfg.Window = 15 * time.Minute
+		}
+	}
+	return &Handler{service: service, appEnv: appEnv, rateLimit: cfg}
 }
 
 type registerRequest struct {
@@ -28,10 +60,31 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
+func (h *Handler) enforceLimit(w http.ResponseWriter, r *http.Request, key string, limit int) bool {
+	if h.rateLimit.Store == nil || limit <= 0 {
+		return true
+	}
+	res, err := h.rateLimit.Store.Allow(r.Context(), key, limit, h.rateLimit.Window)
+	if err != nil {
+		return true
+	}
+	httpapi.WriteRateLimitHeaders(w, limit, res)
+	if !res.Allowed {
+		httpapi.WriteError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "Too many authentication requests, please try again later")
+		return false
+	}
+	return true
+}
+
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
+	ip := httpapi.ClientIP(r, h.rateLimit.TrustProxy)
+	if !h.enforceLimit(w, r, "auth:register:ip:"+ip, h.rateLimit.RegisterIPMax) {
+		return
+	}
+
 	var req registerRequest
 	if err := httpapi.DecodeJSON(w, r, &req); err != nil {
-		httpapi.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
+		httpapi.WriteDecodeError(w, r, err)
 		return
 	}
 
@@ -53,10 +106,23 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
+	ip := httpapi.ClientIP(r, h.rateLimit.TrustProxy)
+	if !h.enforceLimit(w, r, "auth:login:ip:"+ip, h.rateLimit.LoginIPMax) {
+		return
+	}
+
 	var req loginRequest
 	if err := httpapi.DecodeJSON(w, r, &req); err != nil {
-		httpapi.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
+		httpapi.WriteDecodeError(w, r, err)
 		return
+	}
+
+	normalizedEmail := strings.ToLower(strings.TrimSpace(req.Email))
+	if normalizedEmail != "" {
+		acctKey := httpapi.HashRateLimitIdentifier("auth:login:acct", normalizedEmail)
+		if !h.enforceLimit(w, r, acctKey, h.rateLimit.LoginAccountMax) {
+			return
+		}
 	}
 
 	user, token, err := h.service.Login(r.Context(), req.Email, req.Password)

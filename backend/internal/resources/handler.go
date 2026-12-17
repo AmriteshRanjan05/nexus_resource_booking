@@ -40,7 +40,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 
 	var in CreateResourceInput
 	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
-		httpapi.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
+		httpapi.WriteDecodeError(w, r, err)
 		return
 	}
 
@@ -75,7 +75,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var in UpdateResourceInput
 	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
-		httpapi.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
+		httpapi.WriteDecodeError(w, r, err)
 		return
 	}
 

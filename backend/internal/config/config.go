@@ -15,6 +15,7 @@ type Config struct {
 	DBDSN           string
 	SessionTTLHours int
 	LogLevel        string
+	TrustProxy      bool
 }
 
 func Load(envFilePath string) (Config, error) {
@@ -36,6 +37,11 @@ func Load(envFilePath string) (Config, error) {
 		return Config{}, fmt.Errorf("DB_DSN is required")
 	}
 
+	trustProxy, err := parseBoolEnv("TRUST_PROXY", false)
+	if err != nil {
+		return Config{}, err
+	}
+
 	return Config{
 		AppEnv:          getEnvOrDefault("APP_ENV", "development"),
 		Port:            port,
@@ -43,7 +49,23 @@ func Load(envFilePath string) (Config, error) {
 		DBDSN:           dsn,
 		SessionTTLHours: ttl,
 		LogLevel:        getEnvOrDefault("LOG_LEVEL", "info"),
+		TrustProxy:      trustProxy,
 	}, nil
+}
+
+func parseBoolEnv(key string, fallback bool) (bool, error) {
+	raw := strings.TrimSpace(strings.ToLower(os.Getenv(key)))
+	if raw == "" {
+		return fallback, nil
+	}
+	switch raw {
+	case "true", "1", "yes":
+		return true, nil
+	case "false", "0", "no":
+		return false, nil
+	default:
+		return false, fmt.Errorf("invalid boolean for %s: %q", key, raw)
+	}
 }
 
 func getEnvOrDefault(key, fallback string) string {

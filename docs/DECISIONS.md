@@ -32,3 +32,8 @@
 - **Context:** Need reproducible SQL migrations without adding heavy CLI runtime dependencies.
 - **Decision:** Embed `backend/migrations/*.up.sql` via Go's `embed.FS` and track applied migrations in `schema_migrations` inside `internal/database/mysql.go` (using `multiStatements=true` in DSN).
 - **Trade-offs:** Zero external migration binary required at startup or in Docker/CI; forward-only `.up.sql` execution in MVP keeps startup deterministic.
+
+## ADR-008: Extensible RateLimiterStore, Origin/Fetch-Metadata CSRF & `LIKE ... ESCAPE '!'`
+- **Context:** Auth endpoints needed IP + account-aware throttling without storing raw emails or coupling permanently to in-memory state, cookie auth needed sibling-subdomain/Fetch-Metadata CSRF defense without rewriting cookies to JWTs, and resource search needed literal `%`/`_` matching.
+- **Decision:** Define `httpapi.RateLimiterStore` backed by `MemoryRateLimiter` (single-instance sliding window + cleanup ticker), gate `X-Forwarded-For` behind `TRUST_PROXY=false` default, validate `Origin`/`Sec-Fetch-Site` + `Content-Type: application/json` on JSON endpoints, and escape `%`/`_`/`!` via `ESCAPE '!'`.
+- **Trade-offs:** `MemoryRateLimiter` is single-instance only (replace `RateLimiterStore` with Redis when scaling replicas horizontally); `ESCAPE '!'` operates identically regardless of MySQL `NO_BACKSLASH_ESCAPES`.

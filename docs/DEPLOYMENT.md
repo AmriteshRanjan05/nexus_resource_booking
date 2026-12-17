@@ -12,6 +12,8 @@
 | `DB_DSN` | `127.0.0.1:3307/nexus` | RDS MySQL endpoint with `parseTime=true&loc=UTC&tls=true` | `backend/internal/database/mysql.go` |
 | `CORS_ORIGIN` | `http://localhost:5174` | Exact HTTPS CDN/app origin | `backend/internal/httpapi/middleware.go` |
 | Logging | `log/slog` JSON handler | JSON stdout (`slog.NewJSONHandler`) -> CloudWatch Logs | `backend/cmd/api/main.go` |
+| Proxy & Rate Limit | `TRUST_PROXY=false`, `MemoryRateLimiter` | Set **`TRUST_PROXY=true`** behind single ALB; swap `RateLimiterStore` with Redis for multi-task rate limits | `backend/internal/httpapi/ratelimit.go` |
+| CSRF & Media Type | Same-origin localhost | Set `CORS_ORIGIN` to exact HTTPS app origin; `Origin`/`Sec-Fetch-Site` + JSON `Content-Type` checked automatically | `backend/internal/httpapi/middleware.go` |
 | Timezone Data | Host macOS `/usr/share/zoneinfo` | Alpine `tzdata` package installed in runtime image for `time.LoadLocation()` | `backend/Dockerfile` |
 | Security Headers | Middleware defaults | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` | `backend/internal/httpapi/middleware.go` |
 | Health Check | `GET /api/v1/health` | Runs `db.PingContext(ctx)` against MySQL; ALB check every 30s | `backend/internal/app/router.go`, `backend/Dockerfile` |

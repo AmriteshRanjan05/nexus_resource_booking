@@ -110,4 +110,5 @@ npm run build
 - [Learning Notes & Interview Guide](docs/LEARNING_NOTES.md)
 - [Resume Evidence](docs/RESUME_EVIDENCE.md)
 - [Deployment Guide](docs/DEPLOYMENT.md)
+- [Security & Threat Model](docs/SECURITY.md)
 - [Interview Demo Script](docs/DEMO_SCRIPT.md)

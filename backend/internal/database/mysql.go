@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql"
 	"github.com/AmriteshRanjan05/nexus_resource_booking/migrations"
+	_ "github.com/go-sql-driver/mysql"
 )
 
 func OpenMySQL(ctx context.Context, dsn string) (*sql.DB, error) {
