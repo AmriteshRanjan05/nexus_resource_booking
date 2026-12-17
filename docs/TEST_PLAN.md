@@ -23,4 +23,11 @@
 - **Phase 5 (2026-12-17):**
   - Backend (`go test -race -v ./...` against Docker `mysql:8.4` `nexus_test` on port `3307`): `TestHealthAndNotFoundWithRealMySQL` passed (`2/2` subtests in `1.209s`), verifying embedded SQL migration execution (`0001_bootstrap.up.sql`), `GET /api/v1/health` (`database: "up"`), and structured `404` JSON.
   - Go `go vet ./...` and `go build ./...` passed; live `go run ./cmd/api` served `GET /api/v1/health` `200 OK` in `1ms`.
-  - Frontend (`vitest run`): `1` file (`src/tests/App.test.tsx`), `2/2` tests passed in `953ms`; `eslint`, `prettier --check`, `tsc --noEmit`, and `vite build` (`161ms`) all passed (`0` audit vulnerabilities).
+- **Phase 6 (2026-12-17):**
+  - Command: `go test -p 1 -race -v ./...` against real Docker `mysql:8.4` (`nexus_test` on port `3307`):
+    - `internal/app`: `PASS` (`17.447s`)
+      - `TestAuthResourcesBookingsAndIdempotency`: `PASS` (`2.59s`) — member `403` on resource creation, admin resource CRUD, `start >= end` (`400`), outside availability (`409`), booking creation (`201`), idempotent replay (`200` returning same booking ID), idempotency payload mismatch (`409`), adjacent slots `[10:00, 11:00)` + `[11:00, 12:00)` both `201`, overlap `[10:30, 11:30)` rejected `409`, cross-user read/cancel `403`, cancellation freeing slot for rebooking, inactive resource rejection `409`.
+      - `TestConcurrentOverlappingBookingsRealMySQL`: `PASS` (`13.38s`) — `20` simultaneous goroutines on overlapping `[14:00, 15:00)` yielded **`201 Created=1, 409 Conflict=19`** and `1` confirmed row in MySQL; `10` simultaneous goroutines on non-overlapping 30-min slots (`08:00..13:00`) all succeeded (`10/10` `201 Created`).
+    - `internal/bookings`: `PASS` (`1.393s`)
+      - `TestIntervalsOverlap` (`8/8` boundary subtests), `TestFitsAvailabilityWindows` (UTC & `America/New_York`), `TestBookingRollbackOnMidTransactionFailure` (`0` rows left in `bookings` and `booking_audit_logs` after mid-tx fault).
+  - `go vet ./...` and `go build ./...` passed; consecutive `go run ./cmd/seed` runs succeeded idempotently.

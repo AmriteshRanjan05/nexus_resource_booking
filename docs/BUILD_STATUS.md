@@ -1,34 +1,33 @@
 # Build Status — Nexus
 
 ## Current Phase
-- **Current Phase:** Phase 5 — Nexus Initialization *(Complete)*
-- **Exact Next Task:** Begin **Phase 6 — Nexus Backend and Database** (create SQL migration `0002_core_tables.up.sql` for `users`, `sessions`, `resources`, `resource_availability_windows`, `bookings`, `booking_audit_logs`; implement auth, resource CRUD & availability, transactional `SELECT ... FOR UPDATE` booking engine, idempotency, cancellation, and real-MySQL multi-goroutine race tests).
+- **Current Phase:** Phase 6 — Nexus Backend and Database *(Complete)*
+- **Exact Next Task:** Begin **Phase 7 — Nexus Frontend** (build Login/Register, Dashboard, Resource Listing, Resource Details, Availability Calendar/Slots, Booking Creation with `Idempotency-Key` & `409 Conflict` UX, My Reservations, Booking Detail/Cancellation, and Admin Resource Management + Vitest tests).
 
 ## Git Status
 - **Current Branch:** `main` (tracking `origin/main` at `https://github.com/AmriteshRanjan05/nexus_resource_booking.git`)
-- **Last Successful Commit Before Phase 5 Commit:** `03cca06` (`Initial commit` from remote).
+- **Last Successful Commit Before Phase 6 Commit:** `8832773` (`chore: initialize Nexus Go backend, MySQL Docker, React frontend, and CI`).
 
 ## Completed Tasks
-- [x] Phase 0: Pre-implementation concurrency & schema architecture documented.
-- [x] Phase 5: Installed Go `1.27.5` (`darwin/arm64`) and pinned in `backend/go.mod`.
-- [x] Phase 5: Initialized independent Git repo on `main` synced with `origin/main` (`nexus_resource_booking`).
-- [x] Phase 5: Configured `docker-compose.yml` (`mysql:8.4` on port `3307`, `nexus` & `nexus_test` DBs), `.gitignore`, `.env.example`, and `.github/workflows/ci.yml`.
-- [x] Phase 5: Scaffolded Go `net/http` + `database/sql` + `slog` backend with embedded SQL migration runner (`0001_bootstrap.up.sql`), security/CORS/requestID/recovery middleware, and `GET /api/v1/health`.
-- [x] Phase 5: Scaffolded React 19 + TypeScript + Vite 8 + Tailwind CSS v4 frontend shell + health status page.
-- [x] Phase 5: Verified `go vet`, `go build`, `go test -race -v ./...` against real `nexus_test` MySQL 8.4, live `go run ./cmd/api`, and frontend `lint`/`format:check`/`typecheck`/`test`/`build`.
+- [x] Phase 0 & 5: Go `1.27.5` + Docker MySQL 8.4 (`3307`) + React/Vite/Tailwind + CI foundation.
+- [x] Phase 6: Authored 6-table InnoDB schema migration (`0002_core_tables.up.sql`) and idempotent demo seed (`cmd/seed`).
+- [x] Phase 6: Implemented bcrypt + `HttpOnly` DB session auth & `admin`/`member` RBAC (`internal/auth`).
+- [x] Phase 6: Implemented resource CRUD, timezone-aware availability windows, and `/availability` endpoint (`internal/resources`).
+- [x] Phase 6: Implemented transactional `SELECT ... FOR UPDATE` booking creation, half-open UTC overlap validation, `Idempotency-Key` replay/conflict handling, consistent-order cancellation, audit logs, and dashboard summary (`internal/bookings`).
+- [x] Phase 6: Added OpenAPI 3.1 endpoint (`GET /api/docs.yaml`) and verified full `go test -p 1 -race -v ./...` against real MySQL 8.4 (`20` concurrent overlapping goroutines -> `1` winner, `19` `409 Conflict`).
 
 ## Incomplete Tasks
-- [ ] Phase 6: Core MySQL schema, auth, resources, availability, `SELECT ... FOR UPDATE` transactional booking engine, idempotency, cancellation, audit logs, OpenAPI spec, and multi-goroutine `-race` concurrency tests.
-- [ ] Phase 7: React frontend screens + conflict-handling UX + frontend tests.
-- [ ] Phase 8: Final validation, browser QA, real screenshots, README/concurrency write-up, GitHub push.
+- [ ] Phase 7: Full React frontend wired to Go `/api/v1` API + frontend tests.
+- [ ] Phase 8: Final validation, browser inspection, real screenshots, README/concurrency polish, GitHub push.
 
 ## Known Bugs / Blockers
-- **Engine warning:** `vitest@5.1.2` prints `EBADENGINE` warning on Node `v25.2.1` (tests pass cleanly).
+- None in Go backend (`go vet`, `go build`, `go test -p 1 -race -v ./...` all pass).
 
 ## Tests Executed & Actual Results
-- Backend: `go vet ./...`, `go build ./...`, `go test -race -v ./...` -> `PASS ok github.com/AmriteshRanjan05/nexus_resource_booking/internal/httpapi 1.209s` (`2/2` subtests against live `mysql:8.4` `nexus_test`).
-- Live Go startup: `go run ./cmd/api` -> `GET /api/v1/health` returned `200` (`"database":"up"`).
-- Frontend: `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run build` (`161ms`), `npm test` (`1` file, `2/2` passed in `953ms`); `npm audit` `0 vulnerabilities`.
+- `go test -p 1 -race -v ./...` (against Docker `mysql:8.4` `nexus_test`):
+  - `internal/app`: `PASS` (`17.447s`) — `TestAuthResourcesBookingsAndIdempotency` (`2.59s`), `TestConcurrentOverlappingBookingsRealMySQL` (`13.38s`, `20` goroutines: `201 Created=1, 409 Conflict=19`; plus `10/10` non-overlapping concurrent bookings `201`).
+  - `internal/bookings`: `PASS` (`1.393s`) — `TestIntervalsOverlap` (`8/8`), `TestFitsAvailabilityWindows`, `TestBookingRollbackOnMidTransactionFailure`.
+- `go vet ./...`, `go build ./...`, and consecutive `go run ./cmd/seed` runs: all exited 0.
 
 ## Latest Architecture Decisions
-- ADR-005 through ADR-007 recorded in `docs/DECISIONS.md` (`nexus_resource_booking` remote, port `3307` isolated MySQL container, `embed.FS` SQL migration runner).
+- `internal/app/router.go` houses top-level route wiring (avoiding `httpapi <-> auth` import cycle), `-p 1` runs test packages sequentially against shared `nexus_test`, and both `Create` and `Cancel` lock `resources` before `bookings` to prevent deadlocks.

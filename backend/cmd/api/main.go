@@ -11,9 +11,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AmriteshRanjan05/nexus_resource_booking/internal/app"
 	"github.com/AmriteshRanjan05/nexus_resource_booking/internal/config"
 	"github.com/AmriteshRanjan05/nexus_resource_booking/internal/database"
-	"github.com/AmriteshRanjan05/nexus_resource_booking/internal/httpapi"
 )
 
 func main() {
@@ -38,7 +38,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	handler := httpapi.NewRouter(db, cfg.CorsOrigin, logger)
+	handler := app.NewRouter(db, cfg.CorsOrigin, cfg.AppEnv, cfg.SessionTTLHours, logger)
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
 		Handler:           handler,

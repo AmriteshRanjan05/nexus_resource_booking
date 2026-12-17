@@ -2,7 +2,7 @@
 
 Nexus is an industry-agnostic resource booking and scheduling platform built with **React**, **TypeScript**, **Tailwind CSS**, **Go (`net/http`, `database/sql`)**, and **MySQL 8.4 (InnoDB)** — engineered around deterministic concurrency control (`SELECT ... FOR UPDATE` row locking inside ACID transactions).
 
-> **Current Build Status:** Phase 5 Complete (Initialization, Go Backend Baseline, Embedded SQL Migrations, Docker MySQL 8.4, React Frontend Shell, CI). Full booking/concurrency engine is scheduled for Phase 6. See [docs/BUILD_STATUS.md](docs/BUILD_STATUS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> **Current Build Status:** Phase 6 Complete (Go Backend, MySQL InnoDB Schema & Migrations, Demo Seed, `SELECT ... FOR UPDATE` Concurrency Engine, OpenAPI YAML, and Real-MySQL `-race` Integration Tests). Full React frontend screens are scheduled for Phase 7. See [docs/BUILD_STATUS.md](docs/BUILD_STATUS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Prerequisites
 
@@ -25,10 +25,17 @@ This starts `nexus-mysql` on `localhost:3307` and initializes `nexus` and `nexus
 ```bash
 cd backend
 cp .env.example .env
+go run ./cmd/seed
 go run ./cmd/api
 ```
 
-Health check: `GET http://localhost:8080/api/v1/health`
+- Health check: `GET http://localhost:8080/api/v1/health`
+- OpenAPI YAML: `GET http://localhost:8080/api/docs.yaml`
+
+Seeded local development accounts (password: `ChangeMe-123!`):
+- `admin@nexus.dev` (`admin` role)
+- `member@nexus.dev` (`member` role)
+- `alex@nexus.dev` (`member` role)
 
 ### 3. Run the Frontend
 
@@ -50,7 +57,7 @@ Frontend runs on `http://localhost:5174`.
 cd backend
 go vet ./...
 go build ./...
-go test -race -v ./...
+go test -p 1 -race -v ./...
 ```
 
 ### Frontend

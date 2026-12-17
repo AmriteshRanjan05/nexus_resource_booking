@@ -1,0 +1,119 @@
+package auth
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/AmriteshRanjan05/nexus_resource_booking/internal/httpapi"
+)
+
+type Handler struct {
+	service *Service
+	appEnv  string
+}
+
+func NewHandler(service *Service, appEnv string) *Handler {
+	return &Handler{service: service, appEnv: appEnv}
+}
+
+type registerRequest struct {
+	Email    string `json:"email"`
+	Name     string `json:"name"`
+	Password string `json:"password"`
+}
+
+type loginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
+	var req registerRequest
+	if err := httpapi.DecodeJSON(w, r, &req); err != nil {
+		httpapi.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
+		return
+	}
+
+	user, token, err := h.service.Register(r.Context(), req.Email, req.Name, req.Password)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidInput):
+			httpapi.WriteError(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "Provide a valid email, name (2+ chars), and password (8+ chars)")
+		case errors.Is(err, ErrEmailInUse):
+			httpapi.WriteError(w, r, http.StatusConflict, "EMAIL_IN_USE", "An account with this email already exists")
+		default:
+			httpapi.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to register user")
+		}
+		return
+	}
+
+	h.setSessionCookie(w, token)
+	httpapi.WriteJSON(w, http.StatusCreated, map[string]any{"user": user})
+}
+
+func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
+	var req loginRequest
+	if err := httpapi.DecodeJSON(w, r, &req); err != nil {
+		httpapi.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
+		return
+	}
+
+	user, token, err := h.service.Login(r.Context(), req.Email, req.Password)
+	if err != nil {
+		if errors.Is(err, ErrInvalidCredentials) {
+			httpapi.WriteError(w, r, http.StatusUnauthorized, "INVALID_CREDENTIALS", "Invalid email or password")
+			return
+		}
+		httpapi.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to sign in")
+		return
+	}
+
+	h.setSessionCookie(w, token)
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"user": user})
+}
+
+func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
+	if user, ok := UserFromContext(r.Context()); ok {
+		_ = h.service.Logout(r.Context(), user.SessionID)
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   h.appEnv == "production",
+		MaxAge:   -1,
+		Expires:  time.Unix(0, 0),
+	})
+	httpapi.WriteJSON(w, http.StatusOK, map[string]bool{"loggedOut": true})
+}
+
+func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
+	user, ok := UserFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
+		"user": map[string]string{
+			"id":    user.ID,
+			"email": user.Email,
+			"name":  user.Name,
+			"role":  user.Role,
+		},
+	})
+}
+
+func (h *Handler) setSessionCookie(w http.ResponseWriter, token string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   h.appEnv == "production",
+		MaxAge:   int(h.service.sessionTTL.Seconds()),
+	})
+}

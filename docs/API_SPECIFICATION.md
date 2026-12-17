@@ -9,8 +9,9 @@ Base URL: `/api/v1` (OpenAPI 3.1 documented in `backend/docs/openapi.yaml`).
 
 ## Endpoints
 
-### Health
-- `GET /health` — Verifies Go server uptime and MySQL `PingContext`.
+### Health & OpenAPI
+- `GET /api/v1/health` — Verifies Go server uptime and MySQL `PingContext`.
+- `GET /api/docs.yaml` — Serves OpenAPI 3.1 YAML specification.
 
 ### Authentication
 - `POST /auth/register` — Register member account (`admin` role reserved for seed/admin).
