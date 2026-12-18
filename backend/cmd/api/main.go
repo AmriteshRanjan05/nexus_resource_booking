@@ -61,13 +61,7 @@ func main() {
 		TrustProxy:      cfg.TrustProxy,
 		AuthRateLimit:   &authRateCfg,
 	})
-	srv := &http.Server{
-		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		WriteTimeout:      15 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
+	srv := app.NewHTTPServer(fmt.Sprintf(":%d", cfg.Port), handler)
 
 	go func() {
 		logger.Info("Nexus API server listening", "port", cfg.Port, "env", cfg.AppEnv)

@@ -1,11 +1,11 @@
 # Build Status — Nexus
 
 ## Current Phase
-- **Current Phase:** Phase 13A — Cloud Deployment Readiness Fixes *(Merged into `main`)*
-- **Exact Next Task:** Await explicit user instruction for Phase 13B AWS infrastructure provisioning (zero AWS resources provisioned yet).
+- **Current Phase:** Phase 13B-2 — Pre-Deployment Security Remediation *(On feature branch `feat/phase-13b2-security-remediation`; awaiting read-only review before merge)*
+- **Exact Next Task:** Read-only review of `feat/phase-13b2-security-remediation`, approve merge/CI verification, and proceed with Phase 13B-2 AWS account preflight (zero AWS resources provisioned yet).
 
 ## Git Status
-- **Current Branch:** `main` (tracking `origin/main` at `https://github.com/AmriteshRanjan05/nexus_resource_booking.git`)
+- **Current Branch:** `feat/phase-13b2-security-remediation` (branched from `main` `fcd7dd4`; `main` untouched)
 - **Last Successful Merge Commit:** `8f912c9` (`Merge pull request #1 from AmriteshRanjan05/feat/phase-13a-cloud-readiness`, PR #1 head `c0f2928`).
 
 ## Completed Tasks
@@ -23,23 +23,27 @@
 - [x] Phase 11: Implemented extensible `httpapi.RateLimiterStore` + thread-safe `MemoryRateLimiter` (per-IP & SHA-256-hashed-email auth throttling with background expiration cleanup), `TRUST_PROXY=false` safe default, `Origin`/`Sec-Fetch-Site` CSRF + JSON `Content-Type` enforcement, SQL `LIKE ... ESCAPE '!'` wildcard escaping, threat model (`docs/SECURITY.md`), and security integration tests (`internal/httpapi` + `internal/app`).
 - [x] Phase 12: Added `TestLifecycleAvailabilityDashboardAndRollbackRealMySQL` covering `/auth/me`, `/resources/{id}`, `/availability`, scoped `/bookings`, `/dashboard/summary`, double-cancel `409`, admin cancel, and zero-row rollback; generated Go cross-package `-race` coverage (`64.9%` of `./internal/...` statements) and frontend `@vitest/coverage-v8` baseline (`57.79%` statements / `58.51%` lines); built Playwright + `@axe-core/playwright` real-stack E2E suite (`frontend/e2e/nexus.spec.ts`), added `<main>` landmarks to `/login` & `/register`, and wired `e2e` + coverage into `.github/workflows/ci.yml`.
 - [x] Phase 13A: Added official Amazon RDS global CA bundle (`backend/certs/rds-global-bundle.pem` -> `/etc/ssl/certs/rds-global-bundle.pem`), named TLS config `"rds"` (`internal/database/tls.go`) enforcing CA + hostname verification (rejecting `skip-verify`), dedicated-connection MySQL advisory migration lock (`GET_LOCK`/`RELEASE_LOCK` in `internal/database/mysql.go`), trusted proxy-chain XFF resolution (`ProxyTrustConfig`, `TRUST_PROXY_HOPS`, `TRUSTED_PROXY_CIDRS` in `internal/httpapi/ratelimit.go`), strict production config validation (`internal/config/config.go`), production demo-seed guard (`internal/database/seed.go`), and comma-separated CORS matching (`internal/httpapi/middleware.go`).
+- [x] Phase 13B-2 Security Remediation (`feat/phase-13b2-security-remediation`): Extended `ClientIPWithProxyConfig` with bounded right-to-left RFC 7239 `Forwarded` (`for=...`) parsing when `X-Forwarded-For` is omitted (`internal/httpapi/ratelimit.go`), added per-user endpoint-specific rate limits across all authenticated resource/booking/dashboard/auth routes (`internal/app/router.go` sharing `RateLimiterStore`), tightened default auth registration/login IP limits (`25`/`40` per `15m`), reduced RDS pool size (`MaxOpenConns=15`, `MaxIdleConns=8`), extracted `NewHTTPServer` with explicit `ReadTimeout: 10s` alongside `ReadHeaderTimeout: 5s` / `WriteTimeout: 15s` / `IdleTimeout: 60s`, and added automated TLS/CSP/`Forwarded`/API-abuse regression tests.
+- [x] Phase 13B-2B Targeted Security Fixes (`feat/phase-13b2-security-remediation` — Findings `F-02` & `F-04`): Updated `ClientIPWithProxyConfig` to join all `r.Header.Values("X-Forwarded-For")` / `r.Header.Values("Forwarded")` lines, tightened IPv6 bracketed `[addr]:port` and duplicate `for=` validation (`internal/httpapi/ratelimit.go` + 11 unit test suites in `ratelimit_test.go`), and upgraded `backend/Dockerfile` runtime base OS from EOL `alpine:3.21` to supported `alpine:3.23` (`3.23.8`) with `apk upgrade --no-cache` preserving ARM64, `ca-certificates`, `tzdata`, non-root `USER nexus`, RDS CA bundle (`114` certs), and healthchecks.
 
 ## Incomplete Tasks
 - None (Phases 0–10 complete).
 
 ## Known Bugs / Blockers
-- None in Go backend tests (`go vet`, `go build`, `go test -p 1 -race -v ./...`, `govulncheck ./...` all clean with `0` Go vulnerabilities; frontend `npm audit` shows `0` vulnerabilities).
-- **Phase 11 Security Status (`docs/SECURITY.md`):**
-  - Implemented & verified: `RateLimiterStore` / `MemoryRateLimiter`, `TRUST_PROXY=false` default, `Origin`/`Sec-Fetch-Site` + `Content-Type: application/json` guards, `LIKE ... ESCAPE '!'`, and `govulncheck ./...` clean (`internal/app` `22.428s`, `internal/bookings` `1.821s`, `internal/httpapi` `1.437s`, all passing under `-race`).
-  - Remaining / Deferred: `MemoryRateLimiter` is single-instance only (swap `RateLimiterStore` for Redis when scaling across replicas).
+- **Go & Dependency Vulnerability Scans:** `govulncheck ./...` (`0` vulnerabilities), `trivy fs` (`0` Go/npm vulnerabilities, `0` `backend/Dockerfile` misconfigurations, `0` secrets).
+- **Trivy Image & Local Dockerfile Notes (Honest Remaining Findings):**
+  - `trivy image --severity HIGH,CRITICAL nexus-backend:phase13b2b`: `nexus-api` and `nexus-seed` Go binaries have **`0` CVEs**. Supported `alpine:3.23.8` (`apk upgrade --no-cache`) cleared prior `CVE-2026-140044`, `CVE-2026-107494`, and `CVE-2026-124709`, leaving **`3 HIGH`** on Alpine 3.23 package `busybox` / `busybox-binsh` / `ssl_client` `1.37.0-r31` -> `1.37.0-r32` (`CVE-2026-38754`: BusyBox `ifsbreakup()` shell heap DoS, not yet published on `3.23` mirror; Go binary runs directly without shell except local healthcheck).
+  - `trivy fs` flagged `DS-0002` (HIGH: root `USER` in `frontend/Dockerfile` `nginx:1.27-alpine`, used only for local Docker Compose; production frontend uses Vercel).
+- **Phase 13B-2 / 13B-2B Security Status (`docs/SECURITY.md`):**
+  - Implemented & verified: IP + hashed-account auth throttling, authenticated per-user rate limits across all protected routes, multi-header `r.Header.Values()` RFC 7239 `Forwarded` / `X-Forwarded-For` IP extraction with strict IPv6 bracket/port validation, `Origin`/`Sec-Fetch-Site` + `Content-Type: application/json` guards, `LIKE ... ESCAPE '!'`, strict CSP, `alpine:3.23.8` base OS, and `govulncheck ./...` clean.
+  - Remaining / Deferred: `MemoryRateLimiter` is single-instance only (keep ECS `desired_count <= 1` until shared Redis `RateLimiterStore`); track `busybox` `1.37.0-r32` mirror propagation on Alpine `3.23`.
 
 ## Tests Executed & Actual Results
-- `go vet ./...`, `go build ./...`, and `go test -count=1 -p 1 -race -v ./...` (real Docker `mysql:8.4` `nexus_test`):
-  - `internal/app` (`25.350s`), `internal/bookings` (`1.484s`), `internal/config` (`1.495s`), `internal/database` (`2.483s` — TLS CA/hostname handshake tests + real-MySQL `GET_LOCK`/`RELEASE_LOCK` contention, error-path release & 6-goroutine concurrency tests), `internal/httpapi` (`1.368s` — 5-case spoofed/Chain/malformed `ClientIPWithProxyConfig` tests): all passed cleanly under `-race`.
-- Frontend checks (`npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run test:coverage`, `npm run build`): `5/5` passed (`1.66s`, `57.79%` Stmts / `58.51%` Lines); `VITE_API_BASE_URL=/api/v1 npm run build` verified relative `/api/v1` output and zero embedded secrets.
-- Playwright E2E + Axe (`npm run test:e2e`, real Go API `:8080` + Vite preview `:5174` + Docker MySQL `:3307`): `1/1` suite passed (`7.1s`).
-- Docker builds: `nexus-backend:phase13a` (`35.5MB`, verified `/etc/ssl/certs/rds-global-bundle.pem` `114` certs) and `nexus-frontend:phase13a` (`76.4MB` with `VITE_API_BASE_URL=/api/v1`) built cleanly.
-- Remote GitHub Actions CI ([`50157619583`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50157619583) on `main` merge `8f912c9`): **`success`** across `e2e` (`1m27s`, `1 passed`), `backend` (`1m15s`, `-race` + coverage + RDS TLS/lock/proxy tests), `frontend` (`27s`), and `docker` (`48s`); pre-merge PR #1 CI ([`50156182171`](https://github.com/AmriteshRanjan05/nexus_resource_booking/actions/runs/50156182171)) also **`success`**.
+- `gofmt -l .` (clean), `go vet ./...`, `go build ./...`, `govulncheck ./...` (`No vulnerabilities found`), and uncached `go test -count=1 -p 1 -race ./...` (real Docker `mysql:8.4` `nexus_test`):
+  - `internal/app` (`28.455s` — includes `20`-goroutine concurrency test + `TestForwardedHeaderRateLimitAuthenticatedAbuseAndCSP` over HTTPS `NewTLSServer`), `internal/bookings` (`1.503s`), `internal/config` (`1.434s`), `internal/database` (`2.510s`), `internal/httpapi` (`1.336s` — includes duplicate header lines, `[IPv6]:port`, malformed brackets/ports, and duplicate `for=` tests): all passed cleanly under `-race`.
+- Frontend (`tsc --noEmit`, `eslint .`, `vitest run`, `vite build`): **`1` file, `5/5` passed (`1.15s`)**.
+- Playwright E2E + Axe (`npm run test:e2e`): **`1/1` suite passed (`8.1s`)** against live Go API + Vite preview + MySQL 8.4.
+- ARM64 Container & Trivy (`trivy 0.77.0`): `nexus-backend:phase13b2b` (`47.4MB`, Alpine `3.23.8`, `uid=101(nexus)`, `114` RDS CA certs) passed live MySQL `/api/v1/health` (`200 OK`); `trivy fs` clean on Go/npm deps and `backend/Dockerfile`; `trivy image` showed `0` binary CVEs and `3 HIGH` on `busybox 1.37.0-r31` (`CVE-2026-38754`).
 
 ## Latest Architecture Decisions
 - `internal/app/router.go` houses top-level route wiring (avoiding `httpapi <-> auth` import cycle), `-p 1` runs test packages sequentially against shared `nexus_test`, and both `Create` and `Cancel` lock `resources` before `bookings` to prevent deadlocks.

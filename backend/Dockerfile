@@ -10,11 +10,12 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/nexus-api ./cmd/api \
   && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/nexus-seed ./cmd/seed
 
-FROM alpine:3.21 AS runner
+FROM alpine:3.23 AS runner
 WORKDIR /app
 
 # tzdata is required for time.LoadLocation() across resource IANA timezones.
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk upgrade --no-cache \
+  && apk add --no-cache ca-certificates tzdata \
   && addgroup -S nexus && adduser -S -G nexus nexus
 
 COPY --from=builder /out/nexus-api /usr/local/bin/nexus-api
